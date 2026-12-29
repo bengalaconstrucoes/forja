@@ -929,6 +929,7 @@ pub const MATERIAIS: &[MaterialInfo] = &[
     MaterialInfo { id: "tpu", nome: "TPU 95A", e_mod_mpa: 26.0, fy_mpa: 20.0, densidade_g_cm3: 1.21 },
     MaterialInfo { id: "aluminio", nome: "Alumínio 6061-T6", e_mod_mpa: 69000.0, fy_mpa: 270.0, densidade_g_cm3: 2.70 },
     MaterialInfo { id: "aco", nome: "Aço 1020", e_mod_mpa: 205000.0, fy_mpa: 350.0, densidade_g_cm3: 7.85 },
+    MaterialInfo { id: "aco_ca50", nome: "Aço CA-50", e_mod_mpa: 200000.0, fy_mpa: 500.0, densidade_g_cm3: 7.85 },
     MaterialInfo { id: "aco4130", nome: "Aço 4130 (Cromoly)", e_mod_mpa: 205000.0, fy_mpa: 460.0, densidade_g_cm3: 7.85 },
     MaterialInfo { id: "inox304", nome: "Aço Inox 304", e_mod_mpa: 193000.0, fy_mpa: 215.0, densidade_g_cm3: 8.00 },
     MaterialInfo { id: "fibra_vidro", nome: "Fibra de Vidro (G10/FRP)", e_mod_mpa: 22000.0, fy_mpa: 240.0, densidade_g_cm3: 1.85 },
@@ -948,6 +949,7 @@ pub fn material_info(nome: &str) -> Result<MaterialInfo, String> {
         "tpu" => "tpu",
         "aluminio" | "alumínio" | "al" | "al6061" | "6061" => "aluminio",
         "aco" | "aço" | "steel" | "aco1020" | "aço1020" | "1020" => "aco",
+        "aco-ca50" | "ca50" | "ca-50" => "aco_ca50",
         "aco4130" | "aço4130" | "4130" | "cromoly" | "chromoly" => "aco4130",
         "inox" | "inox304" | "304" => "inox304",
         "fibra-vidro" | "frp" | "g10" | "fibra" => "fibra_vidro",
@@ -1522,4 +1524,3 @@ mod tests {
         assert!((comp - 80.0).abs() < 1e-6, "comprimento {comp}");
     }
 }
-

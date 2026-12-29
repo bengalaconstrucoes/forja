@@ -15,11 +15,12 @@ Precisa de Rust (testado com 1.100). Na pasta `forja/`:
 
 ```bash
 cargo build --release
-cargo test --release                                   # 13 testes
+cargo test --release                                   # 20 testes
 ./target/release/forja.exe novo cena.json              # exemplo simples
 ./target/release/forja.exe novo cena.json --exemplo suporte   # simples | suporte | flange | drone | drone_fpv | triciclo
 ./target/release/forja.exe run cena.json               # gera saida/ + imprime o relatório
 ./target/release/forja.exe serve cena.json             # viewer + RPC em http://127.0.0.1:4777
+./target/release/forja.exe bom cena.json --out saida     # lista de compras (BOM), fiação + bom.csv
 ./target/release/forja.exe cortes cena.json --out saida  # plano de cortes de tubos + moldes_tubos.png
 ./target/release/forja.exe secao cena.json --eixo z --pos 24   # corte avulso (sem alterar a cena)
 ./target/release/forja.exe mcp cena.json               # servidor MCP via stdio
@@ -41,9 +42,14 @@ forja run cena.json --out saida
 
 1. A IA escreve/edita a cena (JSON) ou chama o RPC/MCP.
 2. O Forja responde com texto: tamanho, volume, massa, CG, colisões, alertas, crítico, DFM...
-3. A IA abre `saida/vistas.png` (frente | lado na linha de cima; topo | isométrica na de baixo)
-   e, se houver tubos com junta, `saida/moldes_tubos.png`.
-4. Erro ou peça torta? Edita e roda de novo. Com `serve`, salvar o arquivo já atualiza tudo
+3. A IA abre `saida/vistas.png` (frente | lado na linha de cima; topo | isométrica na de baixo),
+   `saida/explodida.png` (vista explodida) e, se houver tubos com junta, `saida/moldes_tubos.png`.
+   O RPC `vistas` lista todas as imagens prontas (vistas, explodida, cortes) com nome e caminho.
+4. A IA pergunta "como tá a situação": RPC `situacao` (ou CLI `forja situacao`, ou ferramenta MCP
+   `forja_status`) devolve o diálogo com a cena — o que encaixa, o que sobrepõe e quanto/onde mover,
+   pontos fracos de esforço, paredes finas, peças soltas, bloqueios e próximos passos. Toda
+   alteração também devolve um resumo curto em `situacao`.
+5. Erro ou peça torta? Edita e roda de novo. Com `serve`, salvar o arquivo já atualiza tudo
    (hot-reload lê BOM UTF-8 e expande `params`, igual ao CLI).
 
 Com `serve`, as mesmas ações funcionam por HTTP (o servidor escuta só em 127.0.0.1):
@@ -64,10 +70,15 @@ curl -X POST http://127.0.0.1:4777/rpc -d '{"cmd":"cortes_tubos"}'
 | `secao {"eixo":"z","pos":24}` | corte avulso: comprimentos por peça, bbox e `secao.png` |
 | `cortes_tubos` | plano de cortes de tubos (esquadria/sela/comprimento) + `moldes_tubos.png` |
 | `historico` / `reverter [{"id":N}]` | snapshots das alterações (até 50) e desfazer |
+| `situacao` | diálogo com a cena: encaixes ok/falhos, sobreposições com ajuste (eixo + mm), pontos fracos, paredes finas, peças soltas, bloqueios, próximos passos e caminhos das imagens |
+| `vistas` | (re)gera e lista `vistas.png`, `vista_*.png`, `explodida.png` e cortes (`name`, `label`, `path`) |
+| `explodida {"fator":0.6}` | vista explodida em isométrica (`explodida.png`) |
+| `catalogo {"q":"lipo","categoria":"bateria"}` | peças prontas (baterias, motores, hélices, ESCs, controladoras, câmera/VTX/antena, servos, receptor, GPS) com dims, peso, specs e links de loja |
+| `bom` | lista de compras (peças de catálogo com qtd, peso e links; peças a imprimir), fiação estimada (bitola AWG + comprimento) e alertas de tensão/corrente; grava `bom.csv` |
 
 Endpoints GET: `/` (viewer: 3D interativo + vistas + relatório), `/api/status`, `/api/report`,
-`/api/scene`, `/vistas.png`, `/modelo.stl`, `/modelo.obj`, `/modelo.3mf`, `/three.module.min.js`.
-RPC também em `POST /api/rpc`. Toda alteração já reavalia e devolve `{"ok", "report", "text", "scene"}`.
+`/api/scene`, `/vistas.png`, `/explodida.png`, `/modelo.stl`, `/modelo.obj`, `/modelo.3mf`, `/three.module.min.js`.
+RPC também em `POST /api/rpc`. Toda alteração já reavalia e devolve `{"ok", "report", "text", "scene", "situacao"}`.
 
 No 3D do viewer: arraste para girar, botão direito (ou shift+arraste) para mover, roda para zoom,
 duplo clique para reenquadrar; **corte** fatia na horizontal para ver casca oca por dentro. O
@@ -82,7 +93,8 @@ visualizador usa o `modelo.stl` (cor única); as cores por peça aparecem nas vi
 `forja_load`, `forja_save`, `forja_add_part`, `forja_update_part`, `forja_remove_part`,
 `forja_eval`, `forja_section`, `forja_pipe_cuts`, `forja_mass_properties`, `forja_history`,
 `forja_revert`, `forja_fastener_specs`, `forja_render_view`, `forja_measure`,
-`forja_export_parts`, `forja_suggest_orientation`.
+`forja_export_parts`, `forja_suggest_orientation`, `forja_status`, `forja_views`,
+`forja_exploded`, `forja_catalog`, `forja_bom`.
 
 `forja_pipe_cuts` devolve o texto do plano de cortes e o `moldes_tubos.png` como imagem (base64);
 `forja_eval` e `forja_render_view` devolvem vistas PNG do mesmo jeito.
@@ -208,6 +220,10 @@ vértice externo é recuado pela interseção dos planos das faces vizinhas recu
 uniforme inclusive em quinas) e a borda aberta é costurada com quads. Funciona em qualquer malha fechada
 (loft, sweep, subdivide...), inclusive côncava. Limite: se `thickness` passar do raio de curvatura local a
 casca interna se auto-intersecta; em modelos muito densos prefira subdividir antes.
+
+  A abertura (`open`) remove a placa plana no extremo (ex.: a base inteira numa peça apoiada em Z=0);
+  a borda costurada fica em laço fechado (shell manifold). Com `subdivide` antes, o shell pode acusar
+  dobras em vincos; subdivida só depois de validar no crítico.
 
 **Suavização (`subdivide`)** — `"subdivide": 1` ou `"subdivide": {"levels":1, "crease_angle":42}`:
 Catmull-Clark malha a malha (quantização 1e-4 mm), com vincos por ângulo diedral: aresta cujo ângulo entre
@@ -379,13 +395,103 @@ relação ao centro da caixa envolvente, a excentricidade `%` e `balanced` (`tru
 - **Clearances**: pares de peças a menos de 12 mm, com distância mínima real.
 - **Colisões**: pares que se penetram (com volume de interseção quando a BSP dá conta; ver limites).
 
+### Diálogo com a cena (`situacao` / `forja_status`)
+
+`{"cmd":"situacao"}` (ou `forja situacao cena.json`, ou MCP `forja_status`) lê o último relatório e
+responde em texto e JSON:
+
+- **summary**: `OK`, `ATENCAO` (há algo a revisar) ou `EXPORTACAO BLOQUEADA`;
+- **fits_ok** / **fits_failed**: encaixes (`mate`) que passam e os que colidem ou têm folga curta;
+- **overlaps**: cada par que se sobrepõe com `adjustment`: eixo e `delta_mm` para afastar uma peça
+  (ou trocar por `"op": "union"`/`"subtract"`);
+- **weak_points**: peças com fator de segurança (FS) baixo no `esforco` (agrupadas por família no texto);
+- **thin_walls**: paredes perto do `espessura_min`; **floating**: peças sem encaixe e longe (> 2 mm) das outras;
+- **next_actions**: lista pronta do que corrigir, na ordem; **views**: caminhos das imagens.
+- `vistas` e `explodida` (RPC) e as ferramentas MCP `forja_views`/`forja_exploded` entregam os PNGs;
+  na vista explodida, peças aninhadas dentro de outra (ex.: bateria no casco) saem para cima.
+
+### Catálogo de peças e lojas (`catalogo`)
+
+Peças prontas com dimensões, peso, especificações e **links de compra** (busca no Mercado Livre e
+AliExpress; componentes de drone também na GetFPV): `bateria` (LiPo 1S/3S/4S/6S, Li-ion 3S 18650),
+`motor` (0802 whoop até 2216 de asa), `helice` (2", 3", 5", 10"), `esc`, `controladora`, `camera`,
+`vtx`, `antena`, `receptor`, `gps`, `servo` (SG90, MG996R).
+
+```json
+{ "name": "bateria", "catalogo": "lipo_4s_1300", "at": [0, 0, 2.9] }
+{ "name": "motor", "catalogo": "motor_2207_1750kv", "at": [114, -152, 23], "mirror": ["x", "y"] }
+{ "name": "chumbo", "shape": "box", "size": [30,20,5], "peso_g": 120 }
+```
+
+- Se `shape`/`size`/`radius`/`height`/`color` não forem declarados, vêm do item (dá para
+  sobrescrever: ex. bateria do catálogo com `size` próprio).
+- O **peso real** do item (g) substitui densidade × volume na massa, no CG, na estabilidade e no
+  voo (`mass_source: "catalogo/peso"` no relatório). `peso_g` faz o mesmo para peças avulsas.
+- Consultar: CLI `forja catalogo [busca] [--categoria X] [--json]`, RPC `catalogo`, MCP `forja_catalog`.
+- Os valores são típicos de referência e os links são de busca — confira o anúncio.
+
+### Encaixes prontos: `battery_tray`, `dovetail`, `snap_clip`
+
+- **`battery_tray`** — berço aberto em cima para uma bateria: `{"catalogo":"lipo_4s_1300"}` (ou
+  `"size":[x,y,z]` da bateria), `folga` (padrão 0.5, por lado), `parede` (2.0), `thickness` (piso,
+  padrão = `parede`), `height` (altura das paredes, padrão = bateria + folga + parede).
+- **`dovetail`** — trilho/cauda de andorinha: `size:[largura, altura, comprimento]` (perfil em XY,
+  comprimento em Z), `tipo:"macho"` (padrão) ou `"femea"` (canal que recebe o macho), `angle`
+  (padrão 60°), `folga` (0.25), `parede` (2.5, só na fêmea). O macho encosta na fêmea como
+  `mate` de distância igual à folga.
+- **`snap_clip`** — clipe "C" (abracadeira) para tubo/cabo: `radius` (raio do tubo), `parede`
+  (2.0), `height` (largura do clipe, 8), `abertura` (fenda frontal, padrão 0.8 × diâmetro
+  interno), `folga` (0.2).
+- Somados aos fixadores ISO (`bolt_hole`, `hex_nut`, `bolt`), `anchor` e `mate`, cobrem encaixes
+  por folga, trilho deslizante, clipe e parafuso.
+
+### Voo, aerodinâmica e sustentação (`voo`)
+
+Declare `"voo": {...}` na cena (campos todos opcionais) e/ou use motores, hélices e bateria do
+catálogo:
+
+```json
+"voo": { "cd": 1.0, "area_m2": 0.02, "velocidades_kmh": [20, 40, 60],
+         "asa": { "envergadura_mm": 1200, "corda_mm": 200, "cl_max": 1.2 } }
+```
+
+- **Multirotor** (com peças `motor`/`helice`/`bateria` do catálogo): nº de motores, empuxo máximo
+  (g e N), **empuxo/peso (T/W)**, % de acelerador no hover, corrente de hover, **autonomia
+  estimada** (80% da capacidade), carga de disco (N/m²), velocidade de passo (kv × tensão × passo).
+- **Aerodinâmica**: Cd, área frontal (`area_m2` informada ou estimativa 0.30 × largura × altura da
+  caixa envolvente), arrasto e potência em cada velocidade, **velocidade terminal** e velocidade
+  máxima nivelada (empuxo = arrasto, limitada pela velocidade de passo).
+- **Sustentação (asa)**: área, alongamento, **velocidade de perda (stall)**, e por velocidade:
+  sustentação máxima (N e g), CL necessário e se sustenta o peso.
+- Alertas automáticos (entram em `voo.alerts`, no texto, no `situacao` e nos `alerts`): T/W < 1.1
+  (não levanta) ou < 2, hover > 70%, autonomia < 4 min, carga de disco > 350 N/m², corrente de
+  hover acima do limite da bateria, velocidade máxima perto/abaixo do stall, asa que não sustenta.
+- É uma estimativa analítica (não CFD nem FEA): serve para comparar escolhas de motor/hélice/bateria.
+
+### Lista de compras (BOM) e fiação (`bom`)
+
+`report.bom` (CLI `forja bom`, RPC `bom`, MCP `forja_bom`) monta a lista pronta a partir das peças:
+
+- **comprar**: peças com `catalogo` agrupadas pelo id (qtd, peso unitário/total, specs, links de
+  Mercado Livre/AliExpress/GetFPV);
+- **imprimir**: peças próprias (sem catálogo) com material, volume e massa;
+- **fios**: ligações prováveis entre componentes elétricos (motor → ESC/controladora, bateria →
+  ESC/controladora, controladora → ESC/receptor/GPS/VTX, servo → receptor, câmera → VTX/controladora,
+  VTX → antena). Bitola AWG pela corrente de pico (24 a 10 AWG; 26 AWG para sinais; coaxial na
+  antena) e comprimento = distância entre centros × 1,35 + 40 mm (rota + folga), arredondado a 10 mm;
+- **alertas**: bateria acima/abaixo das células do motor, corrente máxima dos motores acima da
+  descarga do pack (mAh × C), ESC abaixo da corrente do motor ou da soma, ESC a menos que o nº de
+  motores, motor sem ESC/controladora, falta de bateria.
+- Também grava `bom.csv` na pasta de saída (compras e peças a imprimir, com links).
+
 ## Saída
 
 - `vistas.png` — folha 2x2 (frente | lado / topo | isométrica); cada vista também sai em `vista_*.png`.
+- `explodida.png` — vista explodida em isométrica (peças afastadas do centro do conjunto).
 - `relatorio.txt` / `relatorio.json` — por peça: tamanho, caixa envolvente, volume, massa, CG, área,
   triângulos; no total: tamanho, volume, massa, triângulos; colisões, alertas, crítico, `blocked`,
   `clearances`, `mates`, `frames`, `bom_tubes`, `pipe_cuts`, `stability`, `dfm_3d`, `connectivity`,
-  `effort`.
+  `effort`, `voo` (multirotor, aerodynamics, lift, alerts).
 - `modelo.stl` (binário, mm) e `modelo.obj` (um grupo por peça) — não gerados se o crítico bloquear.
 - `modelo.3mf` — 3MF multi-corpo (um objeto por peça, metadados Forja: tolerância/material).
 - `modelo_blender.obj` — OBJ em metros, Y-up, para importar direto no Blender.
@@ -400,8 +506,11 @@ relação ao centro da caixa envolvente, a excentricidade `%` e `balanced` (`tru
 - `exemplos/drone.json` — drone quadricóptero montado à mão num teste de estresse (30 peças), com
   `critico.bloquear: false` para o estresse não travar a exportação.
 - `exemplos/drone_fpv.json` — carcaça de drone FPV oca: loft com perfis Bézier + `cap:"dome"` +
-  `subdivide` + `shell` (aberta embaixo), braços em sweep 3D com `taper`, motores, hélices,
-  bateria/controladora/câmera dentro da cavidade.
+  `shell` (aberta embaixo), braços em sweep 3D com `taper`, motores/hélices, bateria/controladora/
+  câmera dentro da cavidade; motores, bateria, controladora, câmera e antena do catálogo e bloco
+  `voo` ativo (T/W, hover, autonomia, velocidade máxima).
+- `exemplos/encaixes.json` — base + `battery_tray` para `lipo_4s_1300` + trilho `dovetail`
+  macho/fêmea + `snap_clip` num tubo, com mates de folga.
 - `exemplos/triciclo_eletrico.json` — chassi de triciclo elétrico com `params` e 21 tubos
   (`tube`/metalon): 14 com corte especial (esquadria/sela), gera `moldes_tubos.png` com 7 moldes.
 
@@ -463,4 +572,4 @@ relação ao centro da caixa envolvente, a excentricidade `%` e `balanced` (`tru
 
 `cargo test --release` cobre: juntas de tubos (L → esquadria 45°, T → sela com recuo), colisão densa
 (contato não colide, penetração colide), leitura com BOM + `params`, contato base/parede do `suporte`,
-formas/shell/subdivide/loft/sweep, entre outros (13 testes).
+formas/shell/subdivide/loft/sweep, entre outros (20 testes).

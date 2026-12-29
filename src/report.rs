@@ -65,17 +65,29 @@ pub fn montar(cena: &Scene, res: &SceneResult) -> (Value, String) {
         };
         let tris_raw: Vec<[[f64; 3]; 3]> = tris.iter().map(|t| t.p).collect();
         let (_, cg_p) = critic::volume_e_cg(&tris_raw);
-        let mat_peca = cena
-            .parts
-            .iter()
-            .find(|p| !p.name.is_empty() && (s.name == p.name || s.name.starts_with(&format!("{}_", p.name))))
-            .and_then(|p| p.material.as_deref())
-            .unwrap_or(mat_cena);
-        let dens = critic::material_info(mat_peca)
-            .map(|m| m.densidade_g_cm3)
-            .unwrap_or(1.24)
+        let parte_def = cena.parts.iter().find(|p| {
+            !p.name.is_empty()
+                && (s.name == p.name
+                    || s.name
+                        .strip_prefix(&format!("{}_", p.name))
+                        .map(|resto| !resto.is_empty() && resto.chars().all(|c| c.is_ascii_digit()))
+                        .unwrap_or(false))
+        });
+        let mat_peca = parte_def.and_then(|p| p.material.as_deref()).unwrap_or(mat_cena);
+        let dens = crate::materiais::densidade_g_cm3(mat_peca).unwrap_or(1.24)
             * dens_fator_infill;
-        let mass_g = (vol / 1000.0) * dens;
+        // Peso real: item de catálogo / peso_g explícito vence a densidade × volume.
+        let peso_real = parte_def.and_then(crate::catalogo::peso_real);
+        let cat_id = parte_def.and_then(crate::catalogo::id_catalogo);
+        let massa_solar_pendente = s.name.starts_with("solar_modulo_") && peso_real.is_none();
+        let mass_g = match peso_real {
+            Some(w) => w,
+            None if massa_solar_pendente => 0.0,
+            None => (vol / 1000.0) * dens,
+        };
+        if massa_solar_pendente {
+            alertas.push(format!("Massa de {} não informada; excluída do total.", s.name));
+        }
         let tam = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
         let mut v = json!({
             "name": s.name,
@@ -88,6 +100,8 @@ pub fn montar(cena: &Scene, res: &SceneResult) -> (Value, String) {
             "volume_mm3": r2(vol),
             "volume_cm3": r2(vol / 1000.0),
             "mass_g": r2(mass_g),
+            "mass_source": if massa_solar_pendente { "pendente" } else if peso_real.is_some() { "catalogo/peso" } else { "densidade" },
+            "catalogo": cat_id,
             "cg_mm": [r2(cg_p[0]), r2(cg_p[1]), r2(cg_p[2])],
             "area_mm2": r2(area),
             "triangles": nt,
@@ -294,7 +308,16 @@ pub fn montar(cena: &Scene, res: &SceneResult) -> (Value, String) {
             .solids
             .iter()
             .enumerate()
-            .filter(|(_, s)| s.visible && (s.name == m.alvo || s.name.starts_with(&format!("{}_", m.alvo))))
+            .filter(|(_, s)| {
+                // mesma família: "helice" ou "helice_2", "helice_3"... (não "helice_b"!)
+                s.visible
+                    && (s.name == m.alvo
+                        || s
+                            .name
+                            .strip_prefix(&format!("{}_", m.alvo))
+                            .map(|resto| !resto.is_empty() && resto.chars().all(|c| c.is_ascii_digit()))
+                            .unwrap_or(false))
+            })
             .map(|(k, _)| k)
             .collect();
         if refs.is_empty() {
@@ -474,6 +497,21 @@ pub fn montar(cena: &Scene, res: &SceneResult) -> (Value, String) {
     } else {
         Value::Null
     };
+
+    let tamanho_fisica = if visiveis > 0 {
+        [total_max[0]-total_min[0], total_max[1]-total_min[1], total_max[2]-total_min[2]]
+    } else { [0.0; 3] };
+    let (termica_json, aero_json, fisica_txt, fisica_alertas) =
+        crate::fisica::analisar(cena, total_mass_g, tamanho_fisica);
+    extra_txt.push_str(&fisica_txt);
+    alertas.extend(fisica_alertas);
+
+    // Testes de voo / aerodinâmica / sustentação (motores, hélices e bateria do catálogo).
+    let (voo_json, voo_txt, voo_alertas) =
+        crate::voo::analisar(cena, res, total_mass_g, total_min, total_max);
+    extra_txt.push_str(&voo_txt);
+    alertas.extend(voo_alertas);
+
     let total = if visiveis == 0 {
         json!({"visible_parts": 0})
     } else {
@@ -498,7 +536,24 @@ pub fn montar(cena: &Scene, res: &SceneResult) -> (Value, String) {
         alertas.push("nenhuma peça visível".into());
     }
 
-    let rel = json!({
+    let engenharia = cena.engenharia.as_ref().map(|cfg| {
+        let mut r = crate::engenharia::analisar(cfg, &partes, res, &colisoes);
+        crate::engenharia::validar_parametros(cfg, cena.params.as_ref(), &mut r);
+        r
+    }).unwrap_or(Value::Null);
+    if let Some(a) = engenharia["alerts"].as_array() {
+        for v in a { if let Some(s) = v.as_str() { alertas.push(s.to_string()); } }
+    }
+    let fabricacao = crate::fabricacao::resumo(&partes);
+    let suprimentos = cena.suprimentos.as_ref().map(|s| {
+        let mut r = crate::suprimentos::comparar(s);
+        if let Some(p) = &cena.projeto { r["orcamento"] = crate::suprimentos::orcamento(&p.compras, &r); }
+        r
+    }).unwrap_or(Value::Null);
+    let solar = cena.solar.as_ref().map(|s| crate::solar::calcular(s).unwrap_or_else(|e| json!({"ok":false,"erro":e}))).unwrap_or(Value::Null);
+    let orcamento = cena.orcamento.as_ref().map(|o| crate::orcamento::calcular(o, &partes, &solar)
+        .unwrap_or_else(|e| json!({"ok":false,"erro":e}))).unwrap_or(Value::Null);
+    let mut rel = json!({
         "ok": true,
         "title": cena.title,
         "unit": "mm",
@@ -507,7 +562,7 @@ pub fn montar(cena: &Scene, res: &SceneResult) -> (Value, String) {
         "collisions": colisoes,
         "alerts": alertas,
         "critic": critic::relatorio_json(&critica, &cfg, nome_cena),
-        "blocked": critica.bloqueou,
+        "blocked": critica.bloqueou || engenharia["bloquear"] == true,
         "clearances": clearances,
         "mates": mates,
         "frames": frames,
@@ -517,7 +572,17 @@ pub fn montar(cena: &Scene, res: &SceneResult) -> (Value, String) {
         "dfm_3d": dfm_json,
         "connectivity": conn_json,
         "effort": esforco_rel,
+        "voo": voo_json,
+        "termica": termica_json,
+        "aerodinamica": aero_json,
+        "engenharia": engenharia,
+        "fabricacao": fabricacao,
+        "suprimentos": suprimentos,
+        "solar": solar,
+        "orcamento": orcamento,
     });
+    let bom = crate::bom::montar(&rel);
+    rel["bom"] = bom.clone();
 
     let mut txt = String::new();
     txt.push_str(&format!(
@@ -542,6 +607,14 @@ pub fn montar(cena: &Scene, res: &SceneResult) -> (Value, String) {
         ));
     }
     txt.push_str(&extra_txt);
+    if !rel["engenharia"].is_null() {
+        txt.push_str("Engenharia: ");
+        txt.push_str(if rel["engenharia"]["ok"] == true { "critérios declarados atendidos\n" } else { "revisão necessária\n" });
+    }
+    let bom_txt = crate::bom::texto(&bom);
+    if !bom_txt.is_empty() {
+        txt.push_str(&bom_txt);
+    }
     txt.push_str(&format!("Colisões: {}\n", texto_col));
     if alertas.is_empty() {
         txt.push_str("Alertas: nenhum\n");

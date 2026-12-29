@@ -1,0 +1,30 @@
+{
+  "title": "Banco de praça sem encosto — estudo preliminar",
+  "parts": [
+    {"name":"pe_1","shape":"box","size":[70,70,400],"at":[-700,-180,0]},
+    {"name":"pe_2","shape":"box","size":[70,70,400],"at":[700,-180,0]},
+    {"name":"pe_3","shape":"box","size":[70,70,400],"at":[-700,180,0]},
+    {"name":"pe_4","shape":"box","size":[70,70,400],"at":[700,180,0]},
+    {"name":"assento_1","shape":"box","size":[1600,80,35],"at":[0,-150,400],"color":"#b47b48"},
+    {"name":"assento_2","shape":"box","size":[1600,80,35],"at":[0,-50,400],"color":"#b47b48"},
+    {"name":"assento_3","shape":"box","size":[1600,80,35],"at":[0,50,400],"color":"#b47b48"},
+    {"name":"assento_4","shape":"box","size":[1600,80,35],"at":[0,150,400],"color":"#b47b48"}
+  ],
+  "projeto": {
+    "objetivo":"Estudo de banco externo para avaliar no local. A estrutura e a fixação precisam de dimensionamento antes da construção.",
+    "requisitos":[
+      {"descricao":"Envelope máximo de 1,7 m por 0,5 m por 0,5 m","limite_xyz_mm":[1700,500,500]},
+      {"descricao":"Confirmar carga de uso, estabilidade e acessibilidade com profissional responsável"}
+    ],
+    "compras":[
+      {"item":"Madeira para assento","quantidade":4,"unidade":"peças","especificacao":"1600 x 80 x 35 mm no estudo; confirmar espécie e seção após dimensionamento"},
+      {"item":"Madeira para pés","quantidade":4,"unidade":"peças","especificacao":"70 x 70 x 400 mm no estudo; confirmar seção e proteção para exterior"}
+    ],
+    "etapas":[
+      {"titulo":"Conferir o local","instrucao":"Meça o espaço e confira a condição do piso com o responsável pela instalação.","verificacao":"Confirmar espaço disponível e solução de apoio."},
+      {"titulo":"Revisar o projeto","instrucao":"Solicite a revisão da estrutura, travamentos e fixações antes de comprar ou cortar.","verificacao":"Registrar o dimensionamento e a lista final de materiais."},
+      {"titulo":"Preparar a montagem","instrucao":"Após a revisão, confira as peças e siga o desenho de montagem aprovado.","verificacao":"Inspecionar fixações, acabamento e estabilidade antes do uso.","partes":["pe_1","pe_2","pe_3","pe_4","assento_1","assento_2","assento_3","assento_4"]}
+    ],
+    "revisoes":["Dimensionar travamentos, fixações e fundação conforme carga e solo."]
+  }
+}

@@ -1,13 +1,27 @@
+mod bom;
+mod catalogo;
 mod critic;
 mod geom;
+mod fisica;
 mod hardware;
 mod mcp;
 mod params;
+mod projeto;
+mod engenharia;
+mod openfoam;
+mod fabricacao;
+mod suprimentos;
+mod animacao;
+mod materiais;
+mod solar;
+mod orcamento;
+mod viewer;
 mod render;
 mod report;
 mod scene;
 mod server;
 mod tubos;
+mod voo;
 
 use scene::Scene;
 use std::path::PathBuf;
@@ -24,6 +38,11 @@ fn ajuda() -> String {
     r##"Forja 0.1.0 — modelador 3D headless feito para IA controlar (CLI, HTTP/JSON e arquivo de cena)
 
 USO
+  forja corrigir <cena.json> <nova_cena.json>  ajusta parâmetros declarados
+  forja buscar_compras <consulta> [local]     pesquisa fornecedores com Brave
+  forja pacote <cena.json> [--out PASTA_NOVA] [--sem-video]
+      Gera dossiê, modelos e vídeo a partir de projeto declarado na cena.
+
   forja run <cena.json> [--out PASTA] [--sem-render] [--largura N] [--altura N]
       Avalia a cena uma vez: gera vistas PNG, relatório (texto + JSON) e STL/OBJ.
       É o comando de "olhar o resultado": imprime o relatório e o caminho das vistas.
@@ -37,6 +56,16 @@ USO
 
   forja secao <cena.json> [--eixo x|y|z] [--pos N] [--out PASTA]
       Corte (section plane): comprimento e bbox por peça + PNG secao_<eixo><pos>.png.
+
+  forja situacao <cena.json> [--out PASTA] [--sem-render]
+      "Diálogo" com a cena: encaixes ok/falhos, sobreposições com ajuste sugerido
+      (eixo + mm), pontos fracos de esforço, paredes finas, peças soltas, bloqueios
+      do crítico, próximos passos e caminhos das imagens (vistas, explodida, cortes).
+
+  forja bom <cena.json> [--out PASTA] [--sem-render]
+      Lista de compras (BOM): peças do catálogo agrupadas com links de loja, peso e
+      specs; peças a imprimir; fiação estimada (bitola + comprimento) e alertas de
+      tensão bateria x motor, corrente do ESC e descarga do pack. Grava saida/bom.csv.
 
   forja cortes <cena.json> [--out PASTA]
       Plano de cortes de tubos (metalon/tubo redondo): comprimento de cada corte,
@@ -125,6 +154,7 @@ SAÍDA (padrão: pasta ./saida)
   modelo.obj          malha OBJ (um grupo por peça)
   modelo.3mf         3MF multi-corpo (um objeto por peça, metadados Forja: tolerância/material)
   modelo_blender.obj  OBJ em metros, Y-up (para importar no Blender)
+  explodida.png       vista explodida (isométrica; peças afastadas do centro)
   corte_*.png         cortes declarados em scene.cortes
   moldes_tubos.png    moldes desenvolvidos dos cortes de tubos (esquadria/sela)
 
@@ -139,7 +169,19 @@ SAÍDA (padrão: pasta ./saida)
     "frame": {"origem":[0,0,0],"eixo":[0,0,1]}   nó de montagem (origem/eixo)
     cena "cortes": [{"eixo":"z","pos":8}]         gera corte_*.png e comprimentos
     cena "esforco": {"carga_n":10,"material":"pla","eixo":"y","engaste":false,"infill":1.0}   tensão/flecha/massa (seção real)
-    O relatório traz massa/CG, critic, blocked, clearances (pares < 12 mm), mates, frames, effort e sections.
+    O relatório traz massa/CG, critic, blocked, clearances (pares < 12 mm), mates, frames, effort, sections e voo.
+
+  CATÁLOGO e ENCAIXES:
+    "catalogo": "lipo_4s_1300"   (ou motor_2207_1750kv, helice_5x43x3, fc_f7_30x30, servo_sg90...)
+                                  completa forma/tamanho/cor e usa o peso real do item; "peso_g": N sobrepõe
+    battery_tray: {"catalogo":"lipo_4s_1300","folga":0.5,"parede":2.0}   berço aberto em cima (piso em thickness)
+    dovetail: {"size":[larg,alt,comp],"tipo":"macho"|"femea","angle":60,"folga":0.25,"parede":2.5}
+    snap_clip: {"radius":6,"parede":2,"height":8,"abertura":8,"folga":0.2}   clipe C para tubo/cabo
+    forja catalogo [busca] [--categoria bateria] [--json]     lista peças prontas + links de loja
+  VOO (cena "voo": {"cd":1.0,"area_m2":0.02,"velocidades_kmh":[20,40,60],"asa":{"envergadura_mm":1000,"corda_mm":180,"cl_max":1.2}}):
+    com motores/hélices/bateria do catálogo: empuxo/peso, hover %, corrente, autonomia, carga de disco,
+    velocidade de passo; arrasto, velocidade terminal/máxima; asa: perda (stall), CL necessário e g máx.
+    Sai em report.voo (multirotor, aerodynamics, lift, alerts) e no texto do relatório.
 
 RPC (POST http://127.0.0.1:4777/rpc, corpo JSON)
   {"cmd":"help"}                                         lista tudo
@@ -153,7 +195,14 @@ RPC (POST http://127.0.0.1:4777/rpc, corpo JSON)
   {"cmd":"cortes_tubos"}                         plano de cortes de tubos (esquadria/sela) + moldes_tubos.png
   {"cmd":"historico"}                            snapshots das alterações (até 50)
   {"cmd":"reverter"} | {"cmd":"reverter","id":N} desfaz a última alteração (ou volta ao snapshot N)
-  Toda alteração já reavalia, renderiza e devolve {"ok", "report", "text", "scene"}.
+  {"cmd":"situacao"}                             diálogo com a cena: encaixes, sobreposições com
+                                                 quanto mover, pontos fracos, paredes finas, peças
+                                                 soltas, bloqueios, próximos passos e imagens
+  {"cmd":"vistas"}                               (re)gera e lista vistas.png, vista_*.png, explodida.png e cortes
+  {"cmd":"explodida","fator":0.6}                vista explodida (PNG)
+  {"cmd":"catalogo","q":"lipo","categoria":"bateria"} peças prontas com dims, peso, specs e links de loja
+  Toda alteração já reavalia, renderiza e devolve {"ok", "report", "text", "scene", "situacao"}.
+  O campo "situacao" é o resumo curto (bloqueio, sobreposições, encaixes falhos, pontos fracos).
 
 EXEMPLOS
   forja novo cena.json                          bloco com furo
@@ -162,6 +211,8 @@ EXEMPLOS
   forja novo drone.json --exemplo drone         drone quadricóptero com braços, hélices, câmera e esquis
   forja novo fpv.json --exemplo drone_fpv       carcaça de drone FPV oca (loft/shell) + braços sweep
   forja novo triciclo.json --exemplo triciclo   chassi de triciclo elétrico (tubes com junta automática, params)
+  forja novo encaixes.json --exemplo encaixes   berço de bateria + trilho dovetail + clipe C
+  forja catalogo lipo                           peças prontas (baterias, motores...) + links de loja
   forja cortes triciclo.json --out saida        plano de cortes dos tubos + moldes_tubos.png
 "##
     .to_string()
@@ -176,6 +227,7 @@ struct Opcoes {
     altura: u32,
     exemplo: String,
     forcar: bool,
+    video: bool,
     eixo: String,
     pos: f64,
 }
@@ -190,6 +242,7 @@ fn parse_opcoes(args: &[String]) -> Result<Opcoes, String> {
         altura: 480,
         exemplo: "simples".into(),
         forcar: false,
+        video: true,
         eixo: "z".into(),
         pos: 0.0,
     };
@@ -208,6 +261,7 @@ fn parse_opcoes(args: &[String]) -> Result<Opcoes, String> {
             "--exemplo" => o.exemplo = prox("--exemplo")?,
             "--eixo" | "--axis" => o.eixo = prox("--eixo")?,
             "--pos" => o.pos = prox("--pos")?.parse().map_err(|_| "--pos precisa ser um número".to_string())?,
+            "--sem-video" => o.video = false,
             "--sem-render" | "--no-render" => o.render = false,
             "--forcar" | "--force" => o.forcar = true,
             outro if outro.starts_with('-') => return Err(format!("opção desconhecida '{outro}'")),
@@ -272,6 +326,67 @@ fn executar() -> ExitCode {
             println!("forja 0.1.0");
             ExitCode::SUCCESS
         }
+        "materiais_pe" => {println!("{}",serde_json::to_string_pretty(&materiais::biblioteca()).unwrap_or_default());ExitCode::SUCCESS}
+        "solar" | "orcamento" => {
+            if resto.len()!=1 {eprintln!("uso: forja {cmd} cena.json");return ExitCode::from(2);}
+            let cena=match ler_cena(&PathBuf::from(&resto[0])) {Ok(c)=>c,Err(e)=>{eprintln!("erro: {e}");return ExitCode::from(1)}};
+            if cmd=="solar" {
+                let r=cena.solar.as_ref().ok_or("Declare solar na cena.".to_string()).and_then(solar::calcular);
+                match r {Ok(v)=>{println!("{}",serde_json::to_string_pretty(&v).unwrap_or_default());ExitCode::SUCCESS},Err(e)=>{eprintln!("erro: {e}");ExitCode::from(1)}}
+            } else {
+                let res=match scene::avaliar(&cena){Ok(r)=>r,Err(e)=>{eprintln!("erro: {e}");return ExitCode::from(1)}};
+                let (rel,_)=report::montar(&cena,&res);
+                let r=orcamento::calcular(&cena.orcamento.clone().unwrap_or_default(),rel["parts"].as_array().map(Vec::as_slice).unwrap_or(&[]),&rel["solar"]);
+                match r {Ok(v)=>{println!("{}",serde_json::to_string_pretty(&v).unwrap_or_default());ExitCode::SUCCESS},Err(e)=>{eprintln!("erro: {e}");ExitCode::from(1)}}
+            }
+        }
+        "buscar_compras" => {
+            if resto.is_empty() { eprintln!("uso: forja buscar_compras \"item\" [\"local\"]"); return ExitCode::from(2); }
+            match suprimentos::buscar(&resto[0], resto.get(1).map(String::as_str).unwrap_or("")) {
+                Ok(v) => {println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()); ExitCode::SUCCESS},
+                Err(e) => {eprintln!("erro: {e}"); ExitCode::from(1)},
+            }
+        }
+        "corrigir" => {
+            if resto.len()!=2 { eprintln!("uso: forja corrigir cena.json nova_cena.json"); return ExitCode::from(2); }
+            let resultado = (|| -> Result<(),String> {
+                use std::io::Write;
+                let texto=std::fs::read_to_string(&resto[0]).map_err(|e|e.to_string())?;
+                let mut raw:serde_json::Value=serde_json::from_str(texto.trim_start_matches('\u{feff}')).map_err(|e|e.to_string())?;
+                let mudancas=engenharia::corrigir(&mut raw)?;
+                let cena=scene::interpretar_cena(&raw.to_string())?;
+                let res=scene::avaliar(&cena)?;
+                let (rel,_)=report::montar(&cena,&res);
+                let mut f=std::fs::OpenOptions::new().write(true).create_new(true).open(&resto[1]).map_err(|e|e.to_string())?;
+                f.write_all(serde_json::to_string_pretty(&raw).map_err(|e|e.to_string())?.as_bytes()).map_err(|e|e.to_string())?;
+                println!("{}",serde_json::to_string_pretty(&serde_json::json!({"mudancas":mudancas,"blocked":rel["blocked"],"engenharia":rel["engenharia"]["alerts"]})).unwrap_or_default());
+                Ok(())
+            })();
+            match resultado {Ok(())=>ExitCode::SUCCESS,Err(e)=>{eprintln!("erro: {e}");ExitCode::from(1)}}
+        }
+        "pacote" => {
+            let o = match parse_opcoes(resto) {
+                Ok(o) => o,
+                Err(e) => { eprintln!("erro: {e}"); return ExitCode::from(2); }
+            };
+            let Some(arq) = o.arquivo else {
+                eprintln!("uso: forja pacote <cena.json> [--out PASTA_NOVA] [--sem-video]");
+                return ExitCode::from(2);
+            };
+            let cena = match ler_cena(&arq) {
+                Ok(c) => c,
+                Err(e) => { eprintln!("erro: {e}"); return ExitCode::from(1); }
+            };
+            let pasta = if o.out == PathBuf::from("saida") { PathBuf::from("pacote_forja") } else { o.out };
+            match projeto::gerar(&cena, &pasta, o.video) {
+                Ok(r) => {
+                    println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+                    if !r["erro_video"].is_null() || !r["erro_animacao"].is_null() || !r["erro_fabricacao"].is_null() { return ExitCode::from(1); }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => { eprintln!("erro: {e}"); ExitCode::from(1) }
+            }
+        }
         "run" => {
             let o = match parse_opcoes(resto) {
                 Ok(o) => o,
@@ -304,6 +419,107 @@ fn executar() -> ExitCode {
             if rel.get("blocked").and_then(|v| v.as_bool()).unwrap_or(false) {
                 eprintln!("EXPORTAÇÃO BLOQUEADA pelo crítico: corrija os problemas acima ou use \"critico\": {{\"bloquear\": false}}.");
                 return ExitCode::from(1);
+            }
+            ExitCode::SUCCESS
+        }
+        "situacao" | "status" | "dialogo" => {
+            let o = match parse_opcoes(resto) {
+                Ok(o) => o,
+                Err(e) => {
+                    eprintln!("erro: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let Some(arq) = o.arquivo else {
+                eprintln!("erro: use forja situacao <cena.json> [--out PASTA]");
+                return ExitCode::from(2);
+            };
+            let cena = match ler_cena(&arq) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("erro: {e}");
+                    return ExitCode::from(1);
+                }
+            };
+            let mut est = server::Estado::novo(cena, Some(arq), o.out, o.render, o.largura, o.altura);
+            let rel = server::processar(&mut est);
+            let sit = server::situacao_de(&est);
+            print!("{}", server::situacao_texto(&sit));
+            let ok = rel.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            if !ok {
+                return ExitCode::from(1);
+            }
+            if rel.get("blocked").and_then(|v| v.as_bool()).unwrap_or(false) {
+                return ExitCode::from(1);
+            }
+            ExitCode::SUCCESS
+        }
+        "bom" | "lista_compras" | "bom_csv" => {
+            let o = match parse_opcoes(resto) {
+                Ok(o) => o,
+                Err(e) => {
+                    eprintln!("erro: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let Some(arq) = o.arquivo else {
+                eprintln!("erro: use forja bom <cena.json> [--out PASTA] [--sem-render]");
+                return ExitCode::from(2);
+            };
+            let cena = match ler_cena(&arq) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("erro: {e}");
+                    return ExitCode::from(1);
+                }
+            };
+            let mut est = server::Estado::novo(cena, Some(arq), o.out, false, o.largura, o.altura);
+            let rel = server::processar(&mut est);
+            let txt = bom::texto(&rel["bom"]);
+            if txt.is_empty() {
+                println!("Nada a comprar: nenhuma peça de catálogo e nenhum componente elétrico na cena.");
+            } else {
+                print!("{txt}");
+            }
+            if let Some(p) = rel["files"]["bom_csv"].as_str() {
+                println!("BOM (CSV): {p}");
+            }
+            ExitCode::SUCCESS
+        }
+        "catalogo" | "catalog" | "pecas" => {
+            let mut q = String::new();
+            let mut cat: Option<String> = None;
+            let mut json_out = false;
+            let mut i = 0;
+            while i < resto.len() {
+                match resto[i].as_str() {
+                    "--json" => json_out = true,
+                    "--categoria" | "--cat" => {
+                        i += 1;
+                        if let Some(c) = resto.get(i) {
+                            cat = Some(c.clone());
+                        }
+                    }
+                    "--q" => {
+                        i += 1;
+                        if let Some(c) = resto.get(i) {
+                            q = c.clone();
+                        }
+                    }
+                    x if x.starts_with("--") => {}
+                    x => {
+                        if q.is_empty() {
+                            q = x.to_string();
+                        }
+                    }
+                }
+                i += 1;
+            }
+            let v = catalogo::buscar_json(&q, cat.as_deref());
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+            } else {
+                print!("{}", catalogo::texto(&v));
             }
             ExitCode::SUCCESS
         }

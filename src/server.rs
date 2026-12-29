@@ -7,6 +7,7 @@ use crate::report;
 use crate::scene::{self, avaliar, Part, Scene};
 use crate::tubos;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -131,6 +132,465 @@ fn gerar_cortes(e: &Estado, solids: &[geom::Solid], alertas: &mut Vec<String>) -
     saida
 }
 
+/// Vista explodida: afasta cada peça do centro do conjunto (fator = fração da distância
+/// ao centro; 0.6 = 60% mais longe). Desenha em isométrica e salva explodida.png.
+pub fn gerar_explodida(e: &Estado, solids: &[geom::Solid], fator: f64) -> Result<PathBuf, String> {
+    // (triângulos, centro, caixa) por peça visível
+    let mut por_peca: Vec<(Vec<geom::Tri>, [f64; 3], ([f64; 3], [f64; 3]))> = Vec::new();
+    let mut gmin = [f64::INFINITY; 3];
+    let mut gmax = [f64::NEG_INFINITY; 3];
+    for s in solids.iter().filter(|s| s.visible) {
+        let ts = geom::triangulos(std::slice::from_ref(s));
+        if ts.is_empty() {
+            continue;
+        }
+        let mut mn = [f64::INFINITY; 3];
+        let mut mx = [f64::NEG_INFINITY; 3];
+        for t in &ts {
+            for p in &t.p {
+                for k in 0..3 {
+                    mn[k] = mn[k].min(p[k]);
+                    mx[k] = mx[k].max(p[k]);
+                }
+            }
+        }
+        for k in 0..3 {
+            gmin[k] = gmin[k].min(mn[k]);
+            gmax[k] = gmax[k].max(mx[k]);
+        }
+        por_peca.push((ts, [0.5 * (mn[0] + mx[0]), 0.5 * (mn[1] + mx[1]), 0.5 * (mn[2] + mx[2])], (mn, mx)));
+    }
+    if por_peca.is_empty() {
+        return Err("nada visível para explodir".into());
+    }
+    let g = [0.5 * (gmin[0] + gmax[0]), 0.5 * (gmin[1] + gmax[1]), 0.5 * (gmin[2] + gmax[2])];
+    let diag_global = geom::norm([gmax[0] - gmin[0], gmax[1] - gmin[1], gmax[2] - gmin[2]]);
+    let caixas: Vec<([f64; 3], [f64; 3])> = por_peca.iter().map(|x| x.2).collect();
+    let mut todos: Vec<geom::Tri> = Vec::new();
+    for (mut ts, c, (mn, mx)) in por_peca {
+        // Peça aninhada dentro da caixa de outra (ex.: bateria dentro do casco): sai
+        // para cima, senão ficaria escondida dentro da peça externa.
+        let aninhada = caixas.iter().any(|(omn, omx)| {
+            omn[0] - 1.0 <= mn[0] && mx[0] <= omx[0] + 1.0
+                && omn[1] - 1.0 <= mn[1] && mx[1] <= omx[1] + 1.0
+                && omn[2] - 1.0 <= mn[2] && mx[2] <= omx[2] + 1.0
+                && (omn[0] < mn[0] - 1.0 || omn[1] < mn[1] - 1.0 || omn[2] < mn[2] - 1.0 || omx[0] > mx[0] + 1.0 || omx[1] > mx[1] + 1.0 || omx[2] > mx[2] + 1.0)
+        });
+        let mut d = [c[0] - g[0], c[1] - g[1], c[2] - g[2]];
+        let l = geom::norm(d);
+        let desl = if aninhada {
+            let u = [d[0] / l.max(1e-6) * 0.25, d[1] / l.max(1e-6) * 0.25, 1.0];
+            let lu = geom::norm(u);
+            let amp = fator * diag_global * 0.42;
+            [u[0] / lu * amp, u[1] / lu * amp, u[2] / lu * amp]
+        } else {
+            if l < 1e-6 {
+                d = [0.0, 0.0, 1.0];
+            } else {
+                d = [d[0] / l, d[1] / l, d[2] / l];
+            }
+            [d[0] * fator * l, d[1] * fator * l, d[2] * fator * l + fator * 8.0]
+        };
+        for t in &mut ts {
+            for p in &mut t.p {
+                p[0] += desl[0];
+                p[1] += desl[1];
+                p[2] += desl[2];
+            }
+        }
+        todos.extend(ts);
+    }
+    let (w, h) = (e.largura.max(640), e.altura.max(480));
+    let rgb = render::renderizar_tris(&todos, "iso", w, h)?;
+    let _ = std::fs::create_dir_all(&e.out);
+    let p = e.out.join("explodida.png");
+    render::salvar_png(&p, w, h, &rgb)?;
+    Ok(p)
+}
+
+/// Lista as imagens prontas (vistas, explodida, cortes) para o agente abrir.
+pub fn arquivos_vistas(e: &Estado) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut add = |nome: &str, rotulo: &str| {
+        let p = e.out.join(nome);
+        if p.exists() {
+            out.push(json!({"name": nome, "label": rotulo, "path": caminho_texto(&p)}));
+        }
+    };
+    add("vistas.png", "folha 2x2: frente | lado / topo | isométrica");
+    add("vista_frente.png", "frente");
+    add("vista_lado.png", "lado");
+    add("vista_topo.png", "topo");
+    add("vista_iso.png", "isométrica");
+    add("explodida.png", "vista explodida");
+    for c in e.relatorio["sections"].as_array().into_iter().flatten() {
+        if let Some(n) = c["png"].as_str() {
+            let rot = format!("corte {}={}", c["axis"].as_str().unwrap_or("?"), c["pos_mm"]);
+            add(n, &rot);
+        }
+    }
+    out
+}
+
+/// "Diálogo" com a cena: o que encaixa, o que sobrepõe (e quanto mover), pontos fracos,
+/// paredes finas, peças soltas, bloqueios e próximos passos sugeridos.
+pub fn situacao_de(e: &Estado) -> Value {
+    let rel = &e.relatorio;
+    if !rel.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return json!({"ok": false, "erro": rel.get("erro").cloned().unwrap_or(json!("cena ainda não avaliada"))});
+    }
+    let mut bbox: HashMap<String, ([f64; 3], [f64; 3])> = HashMap::new();
+    for p in rel["parts"].as_array().into_iter().flatten() {
+        if let (Some(n), Some(b)) = (p["name"].as_str(), p.get("bbox")) {
+            if let (Some(mn), Some(mx)) = (b["min"].as_array(), b["max"].as_array()) {
+                if mn.len() == 3 && mx.len() == 3 {
+                    let v3 = |a: &Vec<Value>| [a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0), a[2].as_f64().unwrap_or(0.0)];
+                    bbox.insert(n.to_string(), (v3(mn), v3(mx)));
+                }
+            }
+        }
+    }
+    // Encaixes
+    let mates = rel["mates"].as_array().cloned().unwrap_or_default();
+    let (m_ok, m_bad): (Vec<Value>, Vec<Value>) = mates.into_iter().partition(|m| m["ok"].as_bool().unwrap_or(false));
+
+    // Sobreposições + ajuste sugerido (menor translação por eixo)
+    let mut overlaps = Vec::new();
+    let mut acoes: Vec<String> = Vec::new();
+    for c in rel["collisions"].as_array().into_iter().flatten() {
+        let a = c["a"].as_str().unwrap_or("?");
+        let b = c["b"].as_str().unwrap_or("?");
+        let mut ajuste = Value::Null;
+        if let (Some((mina, maxa)), Some((minb, maxb))) = (bbox.get(a), bbox.get(b)) {
+            let ca = [(mina[0] + maxa[0]) / 2.0, (mina[1] + maxa[1]) / 2.0, (mina[2] + maxa[2]) / 2.0];
+            let cb = [(minb[0] + maxb[0]) / 2.0, (minb[1] + maxb[1]) / 2.0, (minb[2] + maxb[2]) / 2.0];
+            let mut melhor: Option<(usize, f64, f64)> = None;
+            for k in 0..3 {
+                let ov = maxa[k].min(maxb[k]) - mina[k].max(minb[k]);
+                if ov > 0.0 && melhor.map(|m| ov < m.1).unwrap_or(true) {
+                    let sinal = if cb[k] >= ca[k] { 1.0 } else { -1.0 };
+                    melhor = Some((k, ov, sinal));
+                }
+            }
+            if let Some((k, ov, sinal)) = melhor {
+                let eixo = ["x", "y", "z"][k];
+                let delta = (((ov + 0.5) * 10.0).round()) / 10.0 * sinal;
+                let txt = format!("mova '{}' em {} {:+.1} mm (ou use \"op\": \"union\"/\"subtract\" com target '{}')", b, eixo, delta, a);
+                acoes.push(format!("Sobreposição {} x {}: {}", a, b, txt));
+                ajuste = json!({"axis": eixo, "move_part": b, "delta_mm": delta, "text": txt});
+            }
+        }
+        if ajuste.is_null() {
+            acoes.push(format!("Sobreposição {} x {}: afaste as peças ou use union/subtract", a, b));
+        }
+        overlaps.push(json!({"a": a, "b": b, "volume_mm3": c["volume_mm3"], "adjustment": ajuste}));
+    }
+
+    // Encaixes com problema
+    for m in &m_bad {
+        let parte = m["part"].as_str().unwrap_or("?");
+        let alvo = m["ref"].as_str().unwrap_or("?");
+        let medida = m["min_distance_mm"].as_f64().unwrap_or(0.0);
+        let pedida = m["clearance_requested_mm"].as_f64().unwrap_or(0.0);
+        let status = m["status"].as_str().unwrap_or("?");
+        let falta = (pedida - medida).max(0.1);
+        let txt = if status == "colide" || medida <= 1e-6 {
+            format!("Encaixe {} x {} {}: afaste '{}' ~{:.1} mm de '{}' ou reduza a folga pedida", parte, alvo, status, parte, falta, alvo)
+        } else {
+            format!("Encaixe {} x {}: folga medida {:.2} mm < pedida {:.2} mm; afaste {:.1} mm ou reduza a folga", parte, alvo, medida, pedida, falta)
+        };
+        acoes.push(txt);
+    }
+
+    // Pontos fracos (esforço)
+    let mut weak: Vec<Value> = Vec::new();
+    if let Some(ep) = rel["effort"]["parts"].as_array() {
+        for p in ep {
+            let sf = p["safety_factor"].as_f64().unwrap_or(9999.0);
+            let ok = p["ok"].as_bool().unwrap_or(true);
+            if !ok || sf < 3.0 {
+                weak.push(json!({
+                    "part": p["name"], "safety_factor": sf, "stress_mpa": p["stress_mpa"],
+                    "deflection_mm": p["deflection_mm"], "ok": ok,
+                }));
+            }
+        }
+    }
+    weak.sort_by(|a, b| {
+        a["safety_factor"].as_f64().unwrap_or(9999.0).partial_cmp(&b["safety_factor"].as_f64().unwrap_or(9999.0)).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    // Agrupa pontos fracos iguais (ex.: as 8 pás: "helice (x4), helice_b (x4)").
+    {
+        let mut grupos: Vec<(String, Vec<String>, f64, Value, Value)> = Vec::new();
+        for w in &weak {
+            let nome = w["part"].as_str().unwrap_or("?").to_string();
+            let base = nome.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_').to_string();
+            let sf = w["safety_factor"].as_f64().unwrap_or(0.0);
+            if let Some(g) = grupos.iter_mut().find(|g| g.0 == base && (g.2 - sf).abs() < 0.01) {
+                g.1.push(nome);
+            } else {
+                grupos.push((base, vec![nome], sf, w["stress_mpa"].clone(), w["deflection_mm"].clone()));
+            }
+        }
+        for (base, nomes, sf, tensao, flecha) in grupos {
+            let rot = if nomes.len() == 1 {
+                format!("'{}'", nomes[0])
+            } else {
+                format!("'{}' (x{})", base, nomes.len())
+            };
+            acoes.push(format!(
+                "Reforce {} (FS {:.2}, tensão {} MPa, flecha {} mm): aumente a seção, reduza o vão ou troque o material",
+                rot, sf, tensao, flecha
+            ));
+        }
+    }
+
+    // Paredes finas (perto do mínimo)
+    let lim = rel["critic"]["limits"]["min_thickness_mm"].as_f64().unwrap_or(0.8);
+    let mut thin: Vec<Value> = Vec::new();
+    for p in rel["critic"]["parts"].as_array().into_iter().flatten() {
+        if let Some(t) = p["min_thickness_mm"].as_f64() {
+            if t.is_finite() && t < 1.5 * lim {
+                thin.push(json!({"part": p["name"], "min_thickness_mm": t, "limit_mm": lim}));
+            }
+        }
+    }
+    thin.sort_by(|a, b| a["min_thickness_mm"].as_f64().unwrap_or(0.0).partial_cmp(&b["min_thickness_mm"].as_f64().unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal));
+    for t in thin.iter().take(4) {
+        acoes.push(format!(
+            "Parede fina em '{}': {} mm (mínimo {} mm); engrosse ou reduza a profundidade do vazado",
+            t["part"].as_str().unwrap_or("?"),
+            t["min_thickness_mm"],
+            lim
+        ));
+    }
+
+    // Peças soltas: usa a distância mínima real (clearances) até a peça mais próxima.
+    // Ignora quem já tem encaixe (mate) declarado e ok.
+    let floating = rel["connectivity"]["floating"].clone();
+    let mut com_mate: Vec<String> = Vec::new();
+    for m in &m_ok {
+        if let Some(p) = m["part"].as_str() {
+            com_mate.push(p.to_string());
+        }
+        if let Some(r) = m["ref"].as_str() {
+            com_mate.push(r.to_string());
+        }
+    }
+    let base_nome = |n: &str| n.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_').to_string();
+    let bases_com_mate: Vec<String> = com_mate.iter().map(|n| base_nome(n)).collect();
+    let mut prox: HashMap<String, (f64, String)> = HashMap::new();
+    for c in rel["clearances"].as_array().into_iter().flatten() {
+        let (Some(a), Some(b)) = (c["a"].as_str(), c["b"].as_str()) else { continue };
+        let d = c["min_distance_mm"].as_f64().unwrap_or(f64::INFINITY);
+        for (x, y) in [(a, b), (b, a)] {
+            let e = prox.entry(x.to_string()).or_insert((f64::INFINITY, y.to_string()));
+            if d < e.0 {
+                *e = (d, y.to_string());
+            }
+        }
+    }
+    let mut soltas: Vec<(String, f64, String)> = Vec::new();
+    for p in rel["parts"].as_array().into_iter().flatten() {
+        if !p["visible"].as_bool().unwrap_or(true) {
+            continue;
+        }
+        let Some(nome) = p["name"].as_str() else { continue };
+        if bases_com_mate.contains(&base_nome(nome)) {
+            continue;
+        }
+        match prox.get(nome) {
+            Some((d, outro)) if *d > 2.0 => soltas.push((nome.to_string(), *d, outro.clone())),
+            None => soltas.push((nome.to_string(), f64::INFINITY, "?".to_string())),
+            _ => {}
+        }
+    }
+    soltas.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    for (nome, gap, perto) in soltas.iter().take(6) {
+        if gap.is_finite() {
+            acoes.push(format!(
+                "Peça solta '{}': {} mm até '{}'; aproxime ou declare \"mate\": {{\"ref\":\"{}\"}}",
+                nome,
+                (gap * 10.0).round() / 10.0,
+                perto,
+                perto
+            ));
+        } else {
+            acoes.push(format!("Peça solta '{}': sem contato a menos de 12 mm de outra peça; aproxime ou declare \"mate\"", nome));
+        }
+    }
+    // "floating" do relatório só interessa quando há peças soltas de verdade.
+    let floating_rel = if soltas.is_empty() { json!([]) } else { floating };
+
+    // Crítico / bloqueio
+    let blocked = rel["blocked"].as_bool().unwrap_or(false);
+    let critic_ok = rel["critic"]["ok"].as_bool().unwrap_or(true);
+    if blocked {
+        acoes.push("Corrija os erros do crítico (ou use \"critico\": {\"bloquear\": false} para forçar a exportação)".into());
+    }
+    // Alertas de voo/aero/sustentação
+    let voo_alertas: Vec<Value> = rel["voo"]["alerts"].as_array().cloned().unwrap_or_default();
+    for a in &voo_alertas {
+        if let Some(s) = a.as_str() {
+            acoes.push(format!("Ajuste de voo: {}", s.trim_start_matches("voo: ")));
+        }
+    }
+    let fisica_alertas: Vec<String> = ["termica", "aerodinamica"].iter()
+        .flat_map(|k| rel[*k]["alerts"].as_array().into_iter().flatten())
+        .filter_map(|v| v.as_str().map(str::to_owned)).collect();
+    acoes.extend(fisica_alertas.iter().cloned());
+    if acoes.is_empty() {
+        acoes.push("Nada bloqueando: geometria, encaixes e esforço ok. Pode exportar ou seguir iterando".into());
+    }
+
+    let views = arquivos_vistas(e);
+    let resumo = if blocked {
+        "EXPORTACAO BLOQUEADA"
+    } else if !m_bad.is_empty()
+        || !overlaps.is_empty()
+        || !weak.is_empty()
+        || !voo_alertas.is_empty()
+        || !fisica_alertas.is_empty()
+    {
+        "ATENCAO"
+    } else {
+        "OK"
+    };
+    json!({
+        "ok": true,
+        "summary": resumo,
+        "blocked": blocked,
+        "critic_ok": critic_ok,
+        "critic_errors": rel["critic"]["errors"],
+        "fits_ok": m_ok,
+        "fits_failed": m_bad,
+        "overlaps": overlaps,
+        "weak_points": weak,
+        "thin_walls": thin,
+        "floating": floating_rel,
+        "stability": rel["stability"],
+        "voo": rel["voo"],
+        "engenharia": rel["engenharia"],
+        "fabricacao": rel["fabricacao"],
+        "suprimentos": rel["suprimentos"],
+        "termica": rel["termica"],
+        "aerodinamica": rel["aerodinamica"],
+        "clearances": rel["clearances"].as_array().map(|a| a.iter().take(16).cloned().collect::<Vec<_>>()).unwrap_or_default(),
+        "sections": rel["sections"],
+        "views": views,
+        "alerts": rel["alerts"],
+        "next_actions": acoes,
+    })
+}
+
+/// Versão em texto da situação (para o agente ler e para o CLI).
+pub fn situacao_texto(sit: &Value) -> String {
+    if !sit.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return format!("SITUAÇÃO: erro: {}\n", sit["erro"].as_str().unwrap_or("?"));
+    }
+    let mut t = String::new();
+    t.push_str(&format!(
+        "SITUAÇÃO: {} | crítico {} | {} sobreposições | {} encaixes ok, {} com problema | {} pontos fracos | {} peças soltas\n",
+        sit["summary"].as_str().unwrap_or("?"),
+        if sit["critic_ok"].as_bool().unwrap_or(true) { "ok" } else { "com erro" },
+        sit["overlaps"].as_array().map(|a| a.len()).unwrap_or(0),
+        sit["fits_ok"].as_array().map(|a| a.len()).unwrap_or(0),
+        sit["fits_failed"].as_array().map(|a| a.len()).unwrap_or(0),
+        sit["weak_points"].as_array().map(|a| a.len()).unwrap_or(0),
+        sit["floating"].as_array().map(|a| a.len()).unwrap_or(0),
+    ));
+    for e in sit["critic_errors"].as_array().into_iter().flatten() {
+        t.push_str(&format!("- crítico: {}\n", e.as_str().unwrap_or("")));
+    }
+    if let Some(a) = sit["fits_ok"].as_array().filter(|a| !a.is_empty()) {
+        t.push_str("Encaixes ok: ");
+        let lin: Vec<String> = a
+            .iter()
+            .map(|m| format!("{} x {} {} mm (pedido {} mm)", m["part"].as_str().unwrap_or("?"), m["ref"].as_str().unwrap_or("?"), m["min_distance_mm"], m["clearance_requested_mm"]))
+            .collect();
+        t.push_str(&lin.join("; "));
+        t.push('\n');
+    }
+    for m in sit["fits_failed"].as_array().into_iter().flatten() {
+        t.push_str(&format!(
+            "- encaixe com problema: {} x {} -> {} (medido {} mm, pedido {} mm)\n",
+            m["part"].as_str().unwrap_or("?"), m["ref"].as_str().unwrap_or("?"), m["status"].as_str().unwrap_or("?"), m["min_distance_mm"], m["clearance_requested_mm"]
+        ));
+    }
+    if let Some(v) = sit["voo"].as_object() {
+        if v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
+            let m = &v["multirotor"];
+            let mut linha = format!("Voo: {}", v["verdict"].as_str().unwrap_or("?"));
+            if m["ok"].as_bool().unwrap_or(false) {
+                linha.push_str(&format!(
+                    " | empuxo/peso {} | hover {}%",
+                    m["thrust_to_weight"], m["hover_throttle_pct"]
+                ));
+                if let Some(tt) = m["flight_time_min"].as_f64() {
+                    linha.push_str(&format!(" | autonomia {:.1} min", tt));
+                }
+                if let Some(vm) = v["aerodynamics"]["v_max_level_kmh"].as_f64() {
+                    linha.push_str(&format!(" | vel. max {:.0} km/h", vm));
+                }
+            }
+            if let Some(st) = v["lift"]["stall_speed_kmh"].as_f64() {
+                linha.push_str(&format!(" | perda (asa) {:.0} km/h", st));
+            }
+            t.push_str(&linha);
+            t.push('\n');
+        }
+    }
+    let acoes: Vec<&str> = sit["next_actions"].as_array().into_iter().flatten().filter_map(|a| a.as_str()).collect();
+    if !acoes.is_empty() {
+        t.push_str("Próximos passos:\n");
+        for a in &acoes {
+            t.push_str(&format!("- {}\n", a));
+        }
+    }
+    if let Some(v) = sit["views"].as_array() {
+        if !v.is_empty() {
+            t.push_str("Imagens: ");
+            let lin: Vec<String> = v.iter().map(|i| format!("{} ({})", i["path"].as_str().unwrap_or("?"), i["label"].as_str().unwrap_or("?"))).collect();
+            t.push_str(&lin.join("; "));
+            t.push('\n');
+        }
+    }
+    t
+}
+
+/// Resumo curto da situação para incluir em toda resposta de RPC/alteração.
+fn situacao_resumo(rel: &Value) -> Value {
+    if !rel.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return json!({"ok": false});
+    }
+    let falhos: Vec<Value> = rel["mates"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| !m["ok"].as_bool().unwrap_or(true))
+        .map(|m| json!({"part": m["part"], "ref": m["ref"], "status": m["status"], "min_distance_mm": m["min_distance_mm"]}))
+        .collect();
+    let fracos: Vec<Value> = rel["effort"]["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["safety_factor"].as_f64().map(|s| s < 3.0).unwrap_or(false) || !p["ok"].as_bool().unwrap_or(true))
+        .map(|p| json!({"part": p["name"], "safety_factor": p["safety_factor"]}))
+        .collect();
+    json!({
+        "ok": true,
+        "resumo": if rel["blocked"].as_bool().unwrap_or(false) { "EXPORTACAO BLOQUEADA" }
+            else if !falhos.is_empty() || !rel["collisions"].as_array().map(|a| a.is_empty()).unwrap_or(true) || !fracos.is_empty() { "ATENCAO" } else { "OK" },
+        "bloqueado": rel["blocked"].as_bool().unwrap_or(false),
+        "critico_ok": rel["critic"]["ok"].as_bool().unwrap_or(true),
+        "erros_critico": rel["critic"]["errors"],
+        "sobreposicoes": rel["collisions"],
+        "encaixes_falhos": falhos,
+        "pontos_fracos": fracos,
+        "alertas": rel["alerts"],
+    })
+}
+
 /// Avalia a cena, exporta arquivos, renderiza as vistas e monta o relatório.
 pub fn processar(e: &mut Estado) -> Value {
     e.stamp += 1;
@@ -199,8 +659,19 @@ pub fn processar(e: &mut Estado) -> Value {
             Ok(()) => vistas_ok = true,
             Err(err) => alertas.push(format!("render: {err}")),
         }
+        if vistas_ok {
+            if let Err(err) = gerar_explodida(e, &res.solids, 0.6) {
+                alertas.push(format!("explodida: {err}"));
+            }
+        }
     }
 
+    if !rel["engenharia"].is_null() {
+        match crate::engenharia::salvar_campos(&e.out, &rel["engenharia"]) {
+            Ok(p) => rel["campos_vtk"] = json!(p),
+            Err(err) => alertas.push(format!("VTK: {err}")),
+        }
+    }
     rel["alerts"] = json!(alertas);
     rel["files"] = json!({
         "dir": caminho_texto(&e.out),
@@ -216,8 +687,20 @@ pub fn processar(e: &mut Estado) -> Value {
             .map(|a| a.iter().filter_map(|c| c["png"].as_str().map(|n| caminho_texto(&e.out.join(n)))).collect::<Vec<_>>())
             .unwrap_or_default(),
         "views": if vistas_ok { Some(caminho_texto(&e.out.join("vistas.png"))) } else { None },
+        "exploded": if e.out.join("explodida.png").exists() { Some(caminho_texto(&e.out.join("explodida.png"))) } else { None },
         "view_order": ["frente (esquerda cima)", "lado (direita cima)", "topo (esquerda baixo)", "isometrica (direita baixo)"],
     });
+    if let Some(bom) = rel.get("bom") {
+        if bom["compras"].as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+            let p = e.out.join("bom.csv");
+            let _ = std::fs::write(&p, crate::bom::csv(bom));
+            rel["files"]["bom_csv"] = json!(caminho_texto(&p));
+        }
+    }
+    if !rel["orcamento"].is_null() && rel["orcamento"].get("linhas").is_some() {
+        let p=e.out.join("orcamento.csv");
+        if std::fs::write(&p,crate::orcamento::csv(&rel["orcamento"])).is_ok() {rel["files"]["orcamento_csv"]=json!(caminho_texto(&p));}
+    }
     rel["stamp"] = json!(e.stamp);
 
     // Reescreve o texto com os alertas atualizados (render/export podem ter falhado).
@@ -276,6 +759,9 @@ pub fn processar(e: &mut Estado) -> Value {
     } else {
         let _ = std::fs::remove_file(&moldes_png);
     }
+    if let Some(p) = rel["files"]["bom_csv"].as_str() {
+        txt.push_str(&format!("Lista de compras (BOM, CSV): {p}\n"));
+    }
     if bloqueado {
         txt.push_str(&format!(
             "Arquivos em {}: relatorio.json, relatorio.txt{} (STL/OBJ/3MF bloqueados pelo crítico)\n",
@@ -305,6 +791,7 @@ fn resposta(e: &Estado) -> Value {
         "report": e.relatorio,
         "text": e.texto,
         "scene": e.cena,
+        "situacao": situacao_resumo(&e.relatorio),
     });
     if !ok {
         v["erro"] = e.relatorio.get("erro").cloned().unwrap_or(json!("erro"));
@@ -336,11 +823,21 @@ pub fn ajuda_rpc() -> Value {
             "secao": "{\"cmd\":\"secao\",\"eixo\":\"z\",\"pos\":24} → corte: comprimentos por peça, bbox e PNG (secao.png) sem alterar a cena",
             "cortes_tubos": "{} → plano de cortes de tubos (esquadria/sela/comprimento) + moldes_tubos.png",
             "historico": "{} → lista de snapshots (id, label) e o id atual",
-            "reverter": "{\"cmd\":\"reverter\",\"id\":3} → volta a cena ao snapshot 3 (sem id: desfaz a última alteração)"
+            "reverter": "{\"cmd\":\"reverter\",\"id\":3} → volta a cena ao snapshot 3 (sem id: desfaz a última alteração)",
+            "situacao": "{} → diálogo com a cena: encaixes ok/falhos, sobreposições com quanto mover, pontos fracos, paredes finas, peças soltas, bloqueios, próximos passos e caminhos das imagens",
+            "vistas": "{} → (re)gera e lista as imagens: vistas.png, vista_*.png, explodida.png, cortes (name, label, path)",
+            "explodida": "{\"cmd\":\"explodida\",\"fator\":0.6} → vista explodida em isométrica (explodida.png)",
+            "catalogo": "{\"cmd\":\"catalogo\",\"q\":\"lipo\",\"categoria\":\"bateria\"} → peças prontas (baterias, motores, hélices, ESCs, câmeras, servos...) com dims, peso, specs e links de loja",
+            "pacote": "{\"cmd\":\"pacote\",\"video\":true} → dossiê, arquivos de fabricação e vídeo da cena com projeto declarado",
+            "bom": "{} → lista de compras (peças de catálogo com qtd, peso e links; peças a imprimir), fiação estimada (bitola AWG + comprimento) e alertas de tensão/corrente; grava bom.csv"
         },
         "notas": [
             "Toda alteração já reavalia, renderiza as vistas e devolve o relatório em report/text.",
             "Unidade: mm. X = largura, Y = profundidade, Z = altura.",
+            "Catálogo: \"catalogo\": \"lipo_6s_1300\" (ou motor_..., helice_..., fc_..., servo_...) completa forma/tamanho/cor e usa o peso real do item; \"peso_g\": N sobrepõe o peso.",
+            "BOM/fiação: report.bom (e RPC bom) agrupa peças de catálogo com links de loja, lista peças a imprimir e estima fios entre bateria/ESC/FC/motores/servos/VTX/antena (bitola AWG pela corrente, comprimento = distância x 1,35 + 40 mm); alerta tensão da bateria x células do motor, corrente do ESC x motores e descarga do pack; bom.csv na pasta de saída.",
+            "Formas de encaixe: battery_tray {catalogo|size da bateria, folga, parede, thickness=piso, height}; dovetail {size:[larg,alt,comp], tipo:macho|femea, angle, folga, parede}; snap_clip {radius, parede, height, abertura, folga}.",
+            "Cena \"voo\": {cd, area_m2, velocidades_kmh, asa:{envergadura_mm, corda_mm, cl_max}} → empuxo/peso, hover, autonomia, carga de disco, arrasto, velocidade terminal/máxima e sustentação; sai em report.voo e no diálogo situacao.",
             "Formas: box (size [x,y,z]), rounded_box (size [x,y,z], fillet), cylinder (radius, height), cone (radius, radius2, height), sphere (radius), torus (radius, radius2/tube), tube (from/to ou height; radius+thickness/inner_radius ou size [w,h]+thickness para metalon), extrude (profile, height), revolve (profile [r,z], angle?), loft (sections), sweep (profile + path).",
             "extrude/sweep aceitam profile com pontos [x,y], arcos {\"arc\":[cx,cy,raio],\"start\":0,\"end\":90} e curvas {\"curve\":[[c1x,c1y],[c2x,c2y],[ex,ey]]}; fillet r e chamfer c arredondam/chanfram os cantos do perfil 2D.",
             "loft polimórfico: sections [{\"profile\":[...] | \"size\":[x,y] | \"radius\":r, \"at\":[x,y,z], \"rotate\":graus}]; cada seção pode ter perfil livre (pontos/arcos/curvas Bézier); reamostragem por comprimento de arco preserva os cantos. cap: \"flat\" | \"dome\" | {\"start\":\"dome\",\"end\":\"dome\",\"height\":h}.",
@@ -355,7 +852,8 @@ pub fn ajuda_rpc() -> Value {
             "Critic: scene.critico {\"ativo\":true,\"manifold\":true,\"auto_intersecao\":true,\"espessura_min\":0.8,\"bloquear\":true}; com problema e bloquear=true, STL/OBJ/3MF não são exportados (report.blocked=true).",
             "Diagnóstico: scene.cortes [{eixo,pos}], scene.esforco {carga_n,material,eixo,engaste,infill}; por peça: material, mate {ref,folga} e frame {origem,eixo}. Relatório traz massa/CG, critic, clearances, mates, frames, effort, sections.",
             "Tubos: tube/redondo/metalon/barra com from/to sem rotate/at/scale/array/anchor ganham juntas automáticas; o relatório traz pipe_cuts (comprimento, esquadria em graus, sela com recuo) e moldes_tubos.png; RPC cortes_tubos mostra só o plano.",
-            "Saída: modelo.stl, modelo.obj, modelo_blender.obj (m, Y-up), modelo.3mf (multi-corpo com metadados), corte_*.png, moldes_tubos.png; RPC: secao, cortes_tubos, historico, reverter."
+            "Saída: modelo.stl, modelo.obj, modelo_blender.obj (m, Y-up), modelo.3mf (multi-corpo com metadados), vistas.png, explodida.png, corte_*.png, moldes_tubos.png; RPC: secao, cortes_tubos, historico, reverter, situacao, vistas, explodida.",
+            "Fluxo de diálogo: chame situacao depois de cada alteração (ou leia resposta.situacao) para saber o que encaixa, o que sobrepõe e quanto mover, pontos fracos de esforço, paredes finas e peças soltas; use vistas/explodida para ver o resultado."
         ]
     })
 }
@@ -460,6 +958,97 @@ pub fn rpc(e: &mut Estado, req: Value) -> Value {
             processar(e);
             resposta(e)
         }
+        "buscar_compras" => {
+            match crate::suprimentos::buscar(req["consulta"].as_str().unwrap_or(""), req["local"].as_str().unwrap_or("")) {
+                Ok(v) => json!({"ok":true,"resultado":v}), Err(err) => json!({"ok":false,"erro":err}),
+            }
+        }
+        "corrigir" => {
+            let mut raw = req["scene"].clone();
+            match crate::engenharia::corrigir(&mut raw) {
+                Ok(mudancas) => match scene::interpretar_cena(&raw.to_string()) {
+                    Ok(cena) => match scene::avaliar(&cena) {
+                        Ok(res) => {
+                            let (rel,_) = report::montar(&cena,&res);
+                            json!({"ok":true,"scene":raw,"mudancas":mudancas,"blocked":rel["blocked"],"engenharia":rel["engenharia"]["alerts"]})
+                        }
+                        Err(err) => json!({"ok":false,"erro":err}),
+                    },
+                    Err(err) => json!({"ok":false,"erro":err}),
+                },
+                Err(err) => json!({"ok":false,"erro":err}),
+            }
+        }
+        "materiais" | "materiais_pe" => json!({"ok":true,"biblioteca":crate::materiais::biblioteca()}),
+        "solar_calcular" => {
+            match serde_json::from_value::<crate::solar::Solar>(req["dados"].clone()).map_err(|e|e.to_string()).and_then(|s|crate::solar::calcular(&s)) {
+                Ok(v)=>v,Err(e)=>json!({"ok":false,"erro":e}),
+            }
+        }
+        "orcamento_calcular" => {
+            if e.stamp == 0 { processar(e); }
+            let cfg=if req["dados"].is_null() {e.cena.orcamento.clone().map(Ok).unwrap_or_else(||Ok(crate::orcamento::Orcamento::default()))}
+                else {serde_json::from_value::<crate::orcamento::Orcamento>(req["dados"].clone()).map_err(|x|x.to_string())};
+            match cfg.and_then(|c|crate::orcamento::calcular(&c,e.relatorio["parts"].as_array().map(Vec::as_slice).unwrap_or(&[]),&e.relatorio["solar"])) {
+                Ok(v)=>json!({"ok":true,"orcamento":v}),Err(x)=>json!({"ok":false,"erro":x}),
+            }
+        }
+        "solar_modelo" => {
+            let s=match serde_json::from_value::<crate::solar::Solar>(req["dados"].clone()) {Ok(s)=>s,Err(e)=>return json!({"ok":false,"erro":e.to_string()})};
+            let partes=match crate::solar::paineis(&s) {Ok(p)=>p,Err(e)=>return json!({"ok":false,"erro":e})};
+            let mut novas=Vec::new();
+            for mut p in partes {
+                let base=p["name"].as_str().unwrap_or("solar_modulo").to_string();let mut nome=base.clone();let mut n=2;
+                while e.cena.parts.iter().any(|x|x.name==nome)||novas.iter().any(|x:&Part|x.name==nome) {nome=format!("{base}_{n}");n+=1;}
+                p["name"]=json!(nome);
+                match serde_json::from_value::<Part>(p) {Ok(x)=>novas.push(x),Err(x)=>return json!({"ok":false,"erro":x.to_string()})}
+            }
+            snapshot(e,"módulos solares");e.cena.solar=Some(s);e.cena.parts.extend(novas);processar(e);resposta(e)
+        }
+        "set_estudos" => {
+            let d=&req["dados"];
+            if !d.is_object() || d.as_object().unwrap().keys().any(|k|k!="solar"&&k!="orcamento") {return json!({"ok":false,"erro":"Estudo inválido."});}
+            let mut solar=e.cena.solar.clone();let mut orcamento=e.cena.orcamento.clone();
+            if let Some(v)=d.get("solar") {
+                let s=match serde_json::from_value::<crate::solar::Solar>(v.clone()) {Ok(s)=>s,Err(x)=>return json!({"ok":false,"erro":x.to_string()})};
+                if let Err(x)=crate::solar::calcular(&s){return json!({"ok":false,"erro":x});} solar=Some(s);
+            }
+            if let Some(v)=d.get("orcamento") {
+                let o=match serde_json::from_value::<crate::orcamento::Orcamento>(v.clone()) {Ok(o)=>o,Err(x)=>return json!({"ok":false,"erro":x.to_string()})};
+                if let Err(x)=crate::orcamento::calcular(&o,&[],&Value::Null){return json!({"ok":false,"erro":x});} orcamento=Some(o);
+            }
+            snapshot(e,"estudos");e.cena.solar=solar;e.cena.orcamento=orcamento;processar(e);resposta(e)
+        }
+        "pacote" => {
+            if e.cena.projeto.is_none() { return json!({"ok":false,"erro":"Declare projeto na cena."}); }
+            if let Err(err) = std::fs::create_dir_all(&e.out) { return json!({"ok":false,"erro":err.to_string()}); }
+            let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+            let pasta = e.out.join(format!("pacote_{id}"));
+            match crate::projeto::gerar(&e.cena, &pasta, req["video"].as_bool().unwrap_or(true)) {
+                Ok(v) => v,
+                Err(err) => json!({"ok":false,"erro":err}),
+            }
+        }
+        "bom" | "lista_compras" | "bom_csv" | "fiacao" => {
+            if e.stamp == 0 {
+                processar(e);
+            }
+            let bom = e.relatorio.get("bom").cloned().unwrap_or(Value::Null);
+            let txt = crate::bom::texto(&bom);
+            json!({
+                "ok": true,
+                "text": txt,
+                "bom": bom,
+                "csv": e.relatorio["files"]["bom_csv"].clone(),
+            })
+        }
+        "catalogo" | "catalog" | "pecas" => {
+            let q = req.get("q").and_then(|v| v.as_str()).unwrap_or("");
+            let cat = req.get("categoria").and_then(|v| v.as_str());
+            let v = crate::catalogo::buscar_json(q, cat);
+            let txt = crate::catalogo::texto(&v);
+            json!({"ok": true, "text": txt, "catalogo": v})
+        }
         "cortes_tubos" | "pipe_cuts" => {
             let plano = tubos::plano(&e.cena);
             let mut png = Value::Null;
@@ -477,6 +1066,40 @@ pub fn rpc(e: &mut Estado, req: Value) -> Value {
                 "pipe_cuts": plano.json,
                 "png": png,
             })
+        }
+        "situacao" | "status" | "dialogo" | "diagnostico" => {
+            let sit = situacao_de(e);
+            let txt = situacao_texto(&sit);
+            json!({"ok": true, "stamp": e.stamp, "situacao": sit, "text": txt})
+        }
+        "vistas" | "views" => {
+            let res = match avaliar(&e.cena) {
+                Ok(r) => r,
+                Err(msg) => return json!({"ok": false, "erro": msg}),
+            };
+            let _ = std::fs::create_dir_all(&e.out);
+            if let Err(err) = render::renderizar(&res.solids, &e.out, e.largura, e.altura) {
+                return json!({"ok": false, "erro": format!("render: {err}")});
+            }
+            let _ = gerar_explodida(e, &res.solids, 0.6);
+            let imgs = arquivos_vistas(e);
+            json!({
+                "ok": true,
+                "dir": caminho_texto(&e.out),
+                "view_order": ["frente (esquerda cima)", "lado (direita cima)", "topo (esquerda baixo)", "isometrica (direita baixo)"],
+                "images": imgs,
+            })
+        }
+        "explodida" | "exploded" => {
+            let res = match avaliar(&e.cena) {
+                Ok(r) => r,
+                Err(msg) => return json!({"ok": false, "erro": msg}),
+            };
+            let fator = req.get("fator").or_else(|| req.get("factor")).and_then(|v| v.as_f64()).unwrap_or(0.6);
+            match gerar_explodida(e, &res.solids, fator) {
+                Ok(p) => json!({"ok": true, "fator": fator, "png": caminho_texto(&p)}),
+                Err(err) => json!({"ok": false, "erro": err}),
+            }
         }
         "historico" | "history" => {
             let lista: Vec<Value> = e
@@ -659,6 +1282,14 @@ fn atender(mut stream: TcpStream, estado: Arc<Mutex<Estado>>) {
         "/three.module.min.js" => {
             responder(&mut stream, "200 OK", "text/javascript; charset=utf-8", include_str!("three.module.min.js").as_bytes());
         }
+        "/api/materiais" => {
+            let resp=crate::materiais::biblioteca();
+            responder(&mut stream,"200 OK","application/json; charset=utf-8",resp.to_string().as_bytes());
+        }
+        "/api/malhas" => {
+            let resp=match estado.lock() {Ok(e)=>crate::viewer::malhas(&e.cena).unwrap_or_else(|x|json!({"ok":false,"erro":x})),Err(_)=>json!({"ok":false,"erro":"estado travado"})};
+            responder(&mut stream,"200 OK","application/json; charset=utf-8",resp.to_string().as_bytes());
+        }
         "/api/status" => {
             let resp = match estado.lock() {
                 Ok(e) => json!({
@@ -689,7 +1320,7 @@ fn atender(mut stream: TcpStream, estado: Arc<Mutex<Estado>>) {
             };
             responder(&mut stream, "200 OK", "application/json; charset=utf-8", resp.as_bytes());
         }
-        "/vistas.png" | "/vista_frente.png" | "/vista_lado.png" | "/vista_topo.png" | "/vista_iso.png" => {
+        "/vistas.png" | "/vista_frente.png" | "/vista_lado.png" | "/vista_topo.png" | "/vista_iso.png" | "/explodida.png" => {
             let nome = &caminho[1..];
             let dados = estado.lock().ok().and_then(|e| std::fs::read(e.out.join(nome)).ok());
             match dados {

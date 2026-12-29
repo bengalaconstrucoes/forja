@@ -28,6 +28,52 @@ pub struct Scene {
     /// Estimativa preliminar de esforço/flexão: {"carga_n":20,"material":"pla","eixo":"x","engaste":false}
     #[serde(default)]
     pub esforco: Option<EsforcoSpec>,
+    /// Testes de voo/aero/sustentação: {"cd":1.0,"area_m2":0.02,"velocidades_kmh":[20,40,60],
+    /// "asa":{"envergadura_mm":1000,"corda_mm":180,"cl_max":1.2}}
+    #[serde(default, alias = "aero")]
+    pub voo: Option<VooSpec>,
+    #[serde(default)]
+    pub termica: Option<TermicaSpec>,
+    #[serde(default)]
+    pub aerodinamica: Option<CenaAeroSpec>,
+    #[serde(default)]
+    pub projeto: Option<crate::projeto::ProjetoSpec>,
+    #[serde(default)]
+    pub engenharia: Option<crate::engenharia::Engenharia>,
+    #[serde(default)]
+    pub suprimentos: Option<crate::suprimentos::Suprimentos>,
+    #[serde(default)] pub solar: Option<crate::solar::Solar>,
+    #[serde(default)] pub orcamento: Option<crate::orcamento::Orcamento>,
+}
+
+/// Modelo térmico concentrado. A massa pode vir da cena inteira.
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct TermicaSpec {
+    pub potencia_w: f64,
+    pub ambiente_c: f64,
+    pub area_mm2: f64,
+    pub h_w_m2k: f64,
+    pub calor_especifico_j_kgk: f64,
+    pub massa_g: Option<f64>,
+    pub espessura_mm: Option<f64>,
+    pub condutividade_w_mk: Option<f64>,
+    pub inicial_c: Option<f64>,
+    pub tempo_s: Option<f64>,
+    pub limite_c: Option<f64>,
+}
+
+/// Carga de escoamento externo com Cd fornecido pelo usuário.
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct CenaAeroSpec {
+    pub cd: f64,
+    pub velocidades_kmh: Vec<f64>,
+    pub eixo: Option<String>,
+    pub area_m2: Option<f64>,
+    pub comprimento_mm: Option<f64>,
+    pub densidade_kg_m3: Option<f64>,
+    pub viscosidade_pa_s: Option<f64>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, Default)]
@@ -245,7 +291,7 @@ pub struct Part {
     pub op: String,
     #[serde(default)]
     pub target: String,
-    #[serde(alias = "type", alias = "kind")]
+    #[serde(default, alias = "type", alias = "kind")]
     pub shape: String,
     #[serde(default, alias = "dims", alias = "dimensions")]
     pub size: Option<Vec<f64>>,
@@ -337,6 +383,25 @@ pub struct Part {
     /// Frame de montagem (origem/eixo) deste nó: {"origem":[0,0,0],"eixo":[0,0,1]}
     #[serde(default)]
     pub frame: Option<FrameSpec>,
+    /// Item do catálogo de peças prontas ("lipo_6s_1300", "motor_2207_1750kv"...).
+    /// Completa forma/tamanho/cor se não forem declarados e usa o peso real do item.
+    #[serde(default, alias = "peca", alias = "item")]
+    pub catalogo: Option<String>,
+    /// Peso real da peça em gramas (sobrepõe o cálculo por densidade do material).
+    #[serde(default)]
+    pub peso_g: Option<f64>,
+    /// Folga (mm) de encaixe para formas paramétricas (battery_tray, dovetail, snap_clip).
+    #[serde(default)]
+    pub folga: Option<f64>,
+    /// Parede (mm) para battery_tray, dovetail (fêmea) e snap_clip.
+    #[serde(default)]
+    pub parede: Option<f64>,
+    /// Largura da abertura (mm) do snap_clip.
+    #[serde(default)]
+    pub abertura: Option<f64>,
+    /// Variante da forma (ex.: dovetail "macho" | "femea").
+    #[serde(default)]
+    pub tipo: Option<String>,
 }
 
 pub struct SceneResult {
@@ -1475,6 +1540,7 @@ fn aplicar_shell(forma: &Csg, p: &Part, rotulo: &str) -> Result<Csg, String> {
     }
     // Quais faces externas ficam (as voltadas para a abertura saem).
     let mut fica = vec![true; nf];
+    let mut semente = vec![false; nf];
     let mut usado = vec![false; malha.pos.len()];
     for (fi, f) in malha.faces.iter().enumerate() {
         let (n, _) = fplane[fi];
@@ -1492,10 +1558,23 @@ fn aplicar_shell(forma: &Csg, p: &Part, rotulo: &str) -> Result<Csg, String> {
                     ext += dir[d] * bmin[d];
                 }
             }
-            if geom::dot(n, *dir) > 0.15 && geom::dot(c, *dir) >= ext - (t + 0.2) {
-                fica[fi] = false;
+            // Abertura = placa plana no extremo (normal alinhada com dir e centrada no
+            // plano de apoio). Antes pegava também quinas curvas perto do extremo, o que
+            // deixava a borda da abertura irregular (bico/pinça) e gerava aresta
+            // não-manifold na costura. A placa toda é removida por flood-fill nas faces
+            // coplanares vizinhas, então a borda é um laço fechado.
+            if geom::dot(n, *dir) > 0.85 && geom::dot(c, *dir) >= ext - 0.05 {
+                semente[fi] = true;
             }
         }
+    }
+    // As faces planas do extremo já são todas sementes; ficam=false para elas.
+    for fi in 0..nf {
+        if semente[fi] {
+            fica[fi] = false;
+        }
+    }
+    for (fi, f) in malha.faces.iter().enumerate() {
         if fica[fi] {
             for &v in f {
                 usado[v] = true;
@@ -1624,22 +1703,49 @@ struct Malha {
 }
 
 fn malha_do_csg(csg: &Csg) -> Malha {
-    let mut mapa: HashMap<(i64, i64, i64), usize> = HashMap::new();
+    // Solda por distância real (eps 1e-3 mm): solda por grade (round) quebra a costura
+    // quando dois vértices iguais caem em células vizinhas, e aí o shell nasce com
+    // bordas abertas e arestas não-manifold na costura.
+    const EPS: f64 = 1e-3;
+    let chave = |p: [f64; 3]| -> (i64, i64, i64) {
+        (
+            (p[0] / EPS).floor() as i64,
+            (p[1] / EPS).floor() as i64,
+            (p[2] / EPS).floor() as i64,
+        )
+    };
+    let mut mapa: HashMap<(i64, i64, i64), Vec<usize>> = HashMap::new();
     let mut pos: Vec<[f64; 3]> = Vec::new();
     let mut faces: Vec<Vec<usize>> = Vec::new();
     for poly in &csg.polygons {
         let mut idvs: Vec<usize> = Vec::new();
         for v in &poly.vertices {
             let p = [v.pos.x, v.pos.y, v.pos.z];
-            let chave = (
-                (p[0] * 1e4).round() as i64,
-                (p[1] * 1e4).round() as i64,
-                (p[2] * 1e4).round() as i64,
-            );
-            let id = *mapa.entry(chave).or_insert_with(|| {
-                pos.push(p);
-                pos.len() - 1
-            });
+            let (cx, cy, cz) = chave(p);
+            let mut achado: Option<usize> = None;
+            'busca: for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        if let Some(vs) = mapa.get(&(cx + dx, cy + dy, cz + dz)) {
+                            for &id in vs {
+                                if geom::norm(geom::sub(pos[id], p)) <= EPS {
+                                    achado = Some(id);
+                                    break 'busca;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let id = match achado {
+                Some(id) => id,
+                None => {
+                    pos.push(p);
+                    let id = pos.len() - 1;
+                    mapa.entry((cx, cy, cz)).or_default().push(id);
+                    id
+                }
+            };
             if idvs.last() != Some(&id) {
                 idvs.push(id);
             }
@@ -2541,6 +2647,174 @@ fn construir_bolt(p: &Part) -> Result<Csg, String> {
     Ok(head_csg.union(&haste))
 }
 
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(deny_unknown_fields)]
+pub struct VooSpec {
+    /// Coeficiente de arrasto do conjunto (padrão 1.0 para quadricóptero exposto).
+    #[serde(default)]
+    pub cd: Option<f64>,
+    /// Área frontal em m² (padrão: 0.30 × largura × altura da caixa envolvente).
+    #[serde(default)]
+    pub area_m2: Option<f64>,
+    /// Velocidades (km/h) para a tabela de arrasto e de sustentação.
+    #[serde(default)]
+    pub velocidades_kmh: Option<Vec<f64>>,
+    /// Asa (sustentação): envergadura e corda em mm, CL máximo (padrão 1.2).
+    #[serde(default)]
+    pub asa: Option<AsaSpec>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(deny_unknown_fields)]
+pub struct AsaSpec {
+    pub envergadura_mm: f64,
+    pub corda_mm: f64,
+    #[serde(default)]
+    pub cl_max: Option<f64>,
+}
+
+fn caixa_min_max(x0: f64, x1: f64, y0: f64, y1: f64, z0: f64, z1: f64) -> Csg {
+    Csg::cube((x1 - x0).max(1e-6), (y1 - y0).max(1e-6), (z1 - z0).max(1e-6), None)
+        .translate(geom::vetor(x0, y0, z0))
+}
+
+fn construir_battery_tray(p: &Part) -> Result<Csg, String> {
+    // Berço de bateria: piso + 4 paredes, aberto em cima, com folga de encaixe.
+    // Tamanho da bateria: "catalogo" (item de categoria bateria) ou "size": [x, y, z].
+    let (bx, by, bz) = if let Some(id) = p.catalogo.as_deref() {
+        let it = crate::catalogo::lookup(id)?;
+        if it.categoria != "bateria" {
+            return Err(format!("battery_tray: '{id}' é '{}', use uma bateria do catálogo", it.categoria));
+        }
+        let s = vetor3(&p.size, "size", it.dims)?;
+        (s[0], s[1], s[2])
+    } else if p.size.is_some() {
+        let s = vetor3(&p.size, "size", [0.0, 0.0, 0.0])?;
+        (s[0], s[1], s[2])
+    } else {
+        return Err("battery_tray precisa de 'catalogo' (ex.: \"lipo_4s_1300\") ou 'size': [x, y, z] da bateria".into());
+    };
+    for (v, n) in [
+        (bx, "largura da bateria"),
+        (by, "profundidade da bateria"),
+        (bz, "altura da bateria"),
+    ] {
+        positivo(v, n)?;
+    }
+    let folga = p.folga.unwrap_or(0.5);
+    if !folga.is_finite() || folga < 0.0 {
+        return Err("'folga' precisa ser >= 0".into());
+    }
+    let parede = p.parede.unwrap_or(2.0);
+    positivo(parede, "parede")?;
+    let piso = match p.thickness {
+        Some(t) => positivo(t, "thickness")?,
+        None => parede,
+    };
+    let altura = match p.height {
+        Some(h) => positivo(h, "height")?,
+        None => bz + folga + parede,
+    };
+    let hx = (bx + 2.0 * folga) / 2.0;
+    let hy = (by + 2.0 * folga) / 2.0;
+    let mut c = caixa_min_max(-hx - parede, hx + parede, -hy - parede, hy + parede, 0.0, piso);
+    c = c.union(&caixa_min_max(-hx - parede, -hx, -hy - parede, hy + parede, piso, altura));
+    c = c.union(&caixa_min_max(hx, hx + parede, -hy - parede, hy + parede, piso, altura));
+    c = c.union(&caixa_min_max(-hx, hx, -hy - parede, -hy, piso, altura));
+    c = c.union(&caixa_min_max(-hx, hx, hy, hy + parede, piso, altura));
+    Ok(c)
+}
+
+fn construir_dovetail(p: &Part) -> Result<Csg, String> {
+    // Trilho/cauda de andorinha: perfil trapezoidal no plano XY (X largura, Y altura),
+    // comprimento em Z. "tipo": "macho" (padrão) ou "femea" (canal que recebe o macho).
+    let s = vetor3(&p.size, "size", [0.0, 0.0, 0.0])?;
+    for (v, n) in s
+        .iter()
+        .zip(["size[0] (largura)", "size[1] (altura)", "size[2] (comprimento)"])
+    {
+        positivo(*v, n)?;
+    }
+    let (larg, alt, comp) = (s[0], s[1], s[2]);
+    let ang = p.angle.unwrap_or(60.0);
+    if !(ang > 5.0 && ang < 89.0) {
+        return Err("dovetail: 'angle' (graus) precisa estar entre 5 e 89".into());
+    }
+    let folga = p.folga.unwrap_or(0.25);
+    if !folga.is_finite() || folga < 0.0 {
+        return Err("'folga' precisa ser >= 0".into());
+    }
+    let recuo = alt / ang.to_radians().tan();
+    if 2.0 * recuo >= larg - 0.4 {
+        return Err(format!(
+            "dovetail: ângulo {ang}° alto demais para largura {larg} x altura {alt} (o topo some); reduza a altura ou o ângulo"
+        ));
+    }
+    let tipo = p.tipo.as_deref().unwrap_or("macho").trim().to_lowercase();
+    let macho = vec![
+        [-larg / 2.0, 0.0],
+        [larg / 2.0, 0.0],
+        [larg / 2.0 - recuo, alt],
+        [-larg / 2.0 + recuo, alt],
+    ];
+    match tipo.as_str() {
+        "macho" | "rail" | "trilho" => Ok(Csg::polygon_2d(&macho, None).extrude(comp)),
+        "femea" | "fêmea" | "groove" | "canal" => {
+            let parede = p.parede.unwrap_or(2.5);
+            positivo(parede, "parede")?;
+            let ox = larg / 2.0 + parede;
+            let oh = parede + alt + folga;
+            let outer = vec![[-ox, 0.0], [ox, 0.0], [ox, oh], [-ox, oh]];
+            // cavidade do tamanho do macho + folga, aberta em cima (topo 1 mm acima do bloco)
+            let topo_larg = larg / 2.0 - recuo + folga + (recuo / alt) * 1.0;
+            let base = larg / 2.0 + folga;
+            let cav = vec![
+                [-base, parede],
+                [base, parede],
+                [topo_larg, oh + 1.0],
+                [-topo_larg, oh + 1.0],
+            ];
+            let o = Csg::polygon_2d(&outer, None).extrude(comp);
+            let c = Csg::polygon_2d(&cav, None)
+                .extrude(comp + 2.0)
+                .translate(geom::vetor(0.0, 0.0, -1.0));
+            Ok(o.difference(&c))
+        }
+        outro => Err(format!("dovetail: tipo '{outro}' inválido (use macho ou femea)")),
+    }
+}
+
+fn construir_snap_clip(p: &Part) -> Result<Csg, String> {
+    // Clipe "C" de encaixe (abracadeira) para tubo/cabo: anel com fenda frontal (-Y).
+    // "radius" = raio do tubo/cabo; "height" = largura do clipe (Z); "abertura" = fenda.
+    let r_tubo = positivo(num(p.radius, 0.0, "radius")?, "radius")?;
+    let folga = p.folga.unwrap_or(0.2);
+    if !folga.is_finite() || folga < 0.0 {
+        return Err("'folga' precisa ser >= 0".into());
+    }
+    let parede = p.parede.unwrap_or(2.0);
+    positivo(parede, "parede")?;
+    let larg = match p.height {
+        Some(h) => positivo(h, "height")?,
+        None => 8.0,
+    };
+    let ri = r_tubo + folga;
+    let ro = ri + parede;
+    let abertura = p.abertura.unwrap_or(0.8 * 2.0 * ri);
+    if !(abertura > 0.0 && abertura < 2.0 * ri) {
+        return Err(format!(
+            "snap_clip: 'abertura' precisa estar entre 0 e {:.1} mm (diâmetro interno)",
+            2.0 * ri
+        ));
+    }
+    let seg = p.segments.unwrap_or(40).clamp(12, 256);
+    let anel = Csg::cylinder(ro, larg, seg, None).difference(
+        &Csg::cylinder(ri, larg + 2.0, seg, None).translate(geom::vetor(0.0, 0.0, -1.0)),
+    );
+    let fenda = caixa_min_max(-abertura / 2.0, abertura / 2.0, -ro - 1.0, 0.0, -1.0, larg + 1.0);
+    Ok(anel.difference(&fenda))
+}
+
 fn construir_forma(p: &Part) -> Result<Csg, String> {
     let forma = forma_norm(&p.shape);
     let tem_perfil = matches!(
@@ -2622,8 +2896,11 @@ fn construir_forma(p: &Part) -> Result<Csg, String> {
         "bolt" | "parafuso_3d" | "screw" => construir_bolt(p),
         "pulley" | "polia" | "roldana" => construir_pulley(p),
         "gear" | "engrenagem" => construir_gear(p),
+        "battery_tray" | "berco_bateria" | "suporte_bateria" => construir_battery_tray(p),
+        "dovetail" | "cauda_andorinha" | "trilho" => construir_dovetail(p),
+        "snap_clip" | "clipe" | "abracadeira" => construir_snap_clip(p),
         outro => Err(format!(
-            "forma desconhecida '{outro}' (use box, rounded_box, cylinder, cone, sphere, torus, tube, slot, gusset, hole, bolt_hole, hex_nut, bolt, pulley, gear, extrude, revolve, loft ou sweep)"
+            "forma desconhecida '{outro}' (use box, rounded_box, cylinder, cone, sphere, torus, tube, slot, gusset, hole, bolt_hole, hex_nut, bolt, pulley, gear, extrude, revolve, loft, sweep, battery_tray, dovetail ou snap_clip)"
         )),
     }
 }
@@ -3010,7 +3287,15 @@ pub fn avaliar(cena: &Scene) -> Result<SceneResult, String> {
     let mut tube_segs: Vec<TubeSeg> = Vec::new();
     let mut ops = 0usize;
 
-    for (i, p) in cena.parts.iter().enumerate() {
+    for (i, p0) in cena.parts.iter().enumerate() {
+        let ajustada;
+        let p = match p0.catalogo.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
+            Some(id) => {
+                ajustada = crate::catalogo::aplicar(p0, id).map_err(|e| format!("peça #{}: {e}", i + 1))?;
+                &ajustada
+            }
+            None => p0,
+        };
         let nome = if p.name.trim().is_empty() {
             format!("peca_{}", i + 1)
         } else {

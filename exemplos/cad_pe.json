@@ -1,0 +1,17 @@
+{
+  "title": "Estudo de materiais e energia solar",
+  "unit": "mm",
+  "parts": [
+    {"name": "base_concreto", "shape": "box", "size": [1000, 600, 100], "material": "concreto_c25"},
+    {"name": "barra_ca50", "shape": "cylinder", "radius": 5, "height": 1000, "at": [1100, 0, 0], "material": "aco_ca50"}
+  ],
+  "solar": {
+    "consumo_kwh_mes": 300, "fracao_atendida": 1, "horas_sol_pleno": 5,
+    "rendimento_global": 0.8, "modulo_wp": 550, "area_modulo_m2": 2.6,
+    "area_disponivel_m2": 20, "dimensoes_modulo_mm": [1134, 2278, 35]
+  },
+  "orcamento": {
+    "regiao": "PE", "perda_pct": 5, "reserva_pct": 10, "taxas_pct": 0,
+    "incluir_solar_estimado": true, "itens": []
+  }
+}

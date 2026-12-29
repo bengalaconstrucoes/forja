@@ -283,9 +283,26 @@ pub fn renderizar_unica(
     } else {
         tris.clone()
     };
+    desenhar_tris(vista, &tris, &tris_enq, w, h)
+}
+
+/// Renderiza uma lista de triângulos já pronta (ex.: vista explodida).
+pub fn renderizar_tris(tris: &[Tri], vista: &str, w: u32, h: u32) -> Result<Vec<u8>, String> {
+    if tris.is_empty() {
+        return Err("nada visível para desenhar".into());
+    }
+    desenhar_tris(vista, tris, tris, w, h)
+}
+
+/// Renderiza com enquadramento fixo para sequências de animação.
+pub fn renderizar_enquadrado(tris: &[Tri], referencia: &[Tri], w: u32, h: u32) -> Result<Vec<u8>, String> {
+    desenhar_tris("iso", tris, referencia, w, h)
+}
+
+fn desenhar_tris(vista: &str, tris: &[Tri], tris_enq: &[Tri], w: u32, h: u32) -> Result<Vec<u8>, String> {
     let (wu, hu) = (w as usize, h as usize);
     let c = cam(vista);
-    let Some(proj) = preparar(c, &tris_enq, w, h) else {
+    let Some(proj) = preparar(c, tris_enq, w, h) else {
         return Err("falha ao enquadrar câmera".into());
     };
     let mut img = fundo(wu, hu);
@@ -297,7 +314,7 @@ pub fn renderizar_unica(
         0.42 * proj.cam.r[2] + 0.62 * proj.cam.u[2] - 0.66 * proj.cam.f[2],
     ]);
     let vista_dir = [-proj.cam.f[0], -proj.cam.f[1], -proj.cam.f[2]];
-    for t in &tris {
+    for t in tris {
         let mut n = geom::normalize(geom::cross(geom::sub(t.p[1], t.p[0]), geom::sub(t.p[2], t.p[0])));
         if geom::dot(n, proj.cam.f) > 0.0 {
             n = [-n[0], -n[1], -n[2]];

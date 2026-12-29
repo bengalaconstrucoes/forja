@@ -1,0 +1,104 @@
+{
+  "title": "Encaixes: base + berço de bateria 4S + trilho dovetail + clipe C",
+  "parts": [
+    {
+      "name": "base",
+      "shape": "box",
+      "size": [
+        200,
+        60,
+        3
+      ],
+      "at": [
+        0,
+        0,
+        -3
+      ],
+      "color": "#2e3440"
+    },
+    {
+      "name": "berco",
+      "shape": "battery_tray",
+      "catalogo": "lipo_4s_1300",
+      "folga": 0.5,
+      "parede": 2.0,
+      "thickness": 2.4
+    },
+    {
+      "name": "bateria",
+      "catalogo": "lipo_4s_1300",
+      "at": [
+        0,
+        0,
+        2.9
+      ],
+      "mate": {
+        "ref": "berco",
+        "folga": 0.5
+      }
+    },
+    {
+      "name": "trilho_macho",
+      "shape": "dovetail",
+      "size": [
+        18,
+        8,
+        40
+      ],
+      "tipo": "macho",
+      "angle": 60,
+      "at": [
+        -88,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "trilho_femea",
+      "shape": "dovetail",
+      "size": [
+        18,
+        8,
+        40
+      ],
+      "tipo": "femea",
+      "angle": 60,
+      "folga": 0.25,
+      "parede": 2.5,
+      "at": [
+        -64,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "clipe",
+      "shape": "snap_clip",
+      "radius": 6,
+      "parede": 2,
+      "height": 8,
+      "folga": 0.2,
+      "abertura": 8,
+      "at": [
+        70,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "tubo",
+      "shape": "cylinder",
+      "radius": 6,
+      "height": 60,
+      "at": [
+        70,
+        0,
+        0
+      ],
+      "mate": {
+        "ref": "clipe",
+        "folga": 0.15
+      }
+    }
+  ]
+}

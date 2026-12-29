@@ -33,6 +33,15 @@
   details { margin-top: 0; }
   summary { cursor: pointer; padding: 9px 14px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #8fa3c0; }
   code { color: #9ecbff; }
+  button { background: #254b79; color: white; border: 1px solid #426c9d; border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  #pacoteStatus { color: #9fb0c8; overflow-wrap: anywhere; }
+  .cad-tools {padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .cad-tools p {width:100%;margin:4px 0;color:#a9bdd7;overflow-wrap:anywhere}
+  .cad-tools button,.cad-tools select,.cad-tools input {background:#1b2738;color:#dbe2ee;border:1px solid #34465e;border-radius:5px;padding:5px}
+  .cad-tools button {cursor:pointer} .cad-tools button:disabled {opacity:.5;cursor:default}
+  .camposCAD label {display:flex;justify-content:space-between;width:100%;gap:8px;align-items:center}
+  .camposCAD input {width:100px}
 </style>
 </head>
 <body>
@@ -52,6 +61,14 @@
         <div id="falha">não consegui iniciar o WebGL neste navegador; use as vistas abaixo</div>
       </div>
     </div>
+      <div class="cad-tools">
+        <label>Modo <select id="modoCAD"><option value="selecionar">Selecionar</option><option value="medir">Medir</option></select></label>
+        <label>Explodir <input id="explodirCAD" type="range" min="0" max="100" value="0"></label>
+        <label><input id="corMaterial" type="checkbox"> Cor por material</label>
+        <button id="ocultarSelecionada">Ocultar seleção</button><button id="mostrarTodas">Mostrar todas</button>
+        <button id="baixarCena">Baixar cena JSON</button>
+        <p id="selecaoInfo">Clique numa peça para selecionar.</p>
+      </div>
     <div class="cartao">
       <h2>Vistas (render por software)</h2>
       <img id="vistas" alt="vistas do modelo">
@@ -59,6 +76,58 @@
     </div>
   </section>
   <section class="col">
+    <div class="cartao">
+      <h2>Biblioteca de materiais</h2>
+      <div class="cad-tools">
+        <select id="materialCAD" aria-label="Material"></select>
+        <p id="materialInfo">Carregando biblioteca…</p>
+        <button id="aplicarMaterial" disabled>Aplicar à peça</button>
+        <label>Preço local (R$)<input id="precoLocal" type="number" min="0" step="0.01"></label>
+        <select id="unidadePreco"><option value="kg">por kg</option><option value="m3">por m³</option></select>
+        <label>Fonte<input id="fontePreco" placeholder="Loja ou cotação"></label>
+        <button id="aplicarPreco">Usar preço no orçamento</button><p id="precoInfo" role="status"></p>
+      </div>
+    </div>
+    <div class="cartao">
+      <h2>Estudo solar</h2>
+      <div class="cad-tools camposCAD">
+        <label>Consumo (kWh/mês)<input id="consumoSolar" type="number" min="1" value="300"></label>
+        <label>Sol pleno (h/dia)<input id="hspSolar" type="number" min="0.1" max="24" step="0.1" value="5"></label>
+        <label>Rendimento (%)<input id="rendSolar" type="number" min="1" max="100" value="80"></label>
+        <label>Módulo (Wp)<input id="wpSolar" type="number" min="1" value="550"></label>
+        <label>Área do módulo (m²)<input id="areaModulo" type="number" min="0.1" step="0.1" value="2.6"></label>
+        <label>Área disponível (m²)<input id="areaDisponivel" type="number" min="0.1" step="any" placeholder="Opcional"></label>
+        <label>Tarifa (R$/kWh)<input id="tarifaSolar" type="number" min="0.01" step="any" placeholder="Opcional"></label>
+        <label>Preço instalado (R$/Wp)<input id="precoSolar" type="number" min="0.01" step="any" placeholder="Referência"></label>
+        <label>Largura (mm)<input id="largSolar" type="number" min="1" value="1134"></label>
+        <label>Comprimento (mm)<input id="compSolar" type="number" min="1" value="2278"></label>
+        <label>Espessura (mm)<input id="espSolar" type="number" min="1" value="35"></label>
+        <label>Massa por módulo (kg)<input id="massaSolar" type="number" min="0.1" step="any" placeholder="Opcional"></label>
+        <p>Valores iniciais são exemplos. Informe a irradiação e os dados do local.</p>
+        <button id="calcularSolar">Calcular</button><button id="aplicarSolar">Aplicar à cena</button><button id="gerarPaineis">Adicionar módulos 3D</button><p id="solarInfo" role="status"></p>
+      </div>
+    </div>
+    <div class="cartao">
+      <h2>Orçamento PE</h2>
+      <div class="cad-tools camposCAD">
+        <label>Mão de obra (R$)<input id="mao" type="number" min="0" placeholder="Pendente"></label>
+        <label>Frete (R$)<input id="frete" type="number" min="0" placeholder="Pendente"></label>
+        <label>Ferramentas (R$)<input id="ferramentas" type="number" min="0" placeholder="Pendente"></label>
+        <label>Perdas (%)<input id="perda" type="number" min="0" max="100" value="0"></label>
+        <label>Reserva (%)<input id="reserva" type="number" min="0" max="100" value="0"></label>
+        <label>Taxas (%)<input id="taxas" type="number" min="0" max="100" value="0"></label>
+        <label><input id="incluirSolar" type="checkbox"> Incluir sistema solar estimado</label>
+        <button id="calcularOrcamento">Calcular</button><button id="aplicarOrcamento">Aplicar à cena</button><button id="baixarOrcamento" disabled>Baixar CSV</button><p id="orcamentoInfo" role="status"></p>
+      </div>
+    </div>
+    <div class="cartao">
+      <h2>Pacote do projeto</h2>
+      <div style="padding: 12px 14px">
+        <button id="gerarPacote" disabled>Gerar pacote</button>
+        <label><input id="pacoteVideo" type="checkbox" checked> incluir vídeo</label>
+        <p id="pacoteStatus" role="status">Declare o campo projeto na cena.</p>
+      </div>
+    </div>
     <div class="cartao">
       <h2>Relatório</h2>
       <pre id="texto">…</pre>
@@ -200,69 +269,203 @@ function enquadrar() {
   precisaDesenhar = true;
 }
 
-function carregarSTL(buf) {
-  if (!pronto) return;
-  const dv = new DataView(buf);
-  if (buf.byteLength < 84) return;
-  const n = dv.getUint32(80, true);
-  if (84 + n * 50 > buf.byteLength) return;
-  const pos = new Float32Array(n * 9);
-  let o = 84, p = 0;
-  for (let i = 0; i < n; i++) {
-    o += 12; // normal (recalculada por triângulo)
-    for (let k = 0; k < 9; k++) pos[p++] = dv.getFloat32(o + k * 4, true);
-    o += 36 + 2;
+function limparModelo() {
+  if (!mesh) return;
+  scene.remove(mesh);
+  mesh.traverse(o => { if(o.geometry) o.geometry.dispose(); if(o.material) o.material.dispose(); });
+  mesh = null; selecionado = null; pontoMedida = null;
+}
+function carregarMalhas(dados) {
+  if (!pronto || !dados.ok) return;
+  limparModelo();
+  mesh = new THREE.Group();
+  for (const p of dados.partes) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(p.posicoes, 3));
+    geo.computeVertexNormals(); geo.computeBoundingBox();
+    const cor = new THREE.Color(`rgb(${p.cor.join(',')})`);
+    const obj = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:cor, metalness:.12, roughness:.65, flatShading:true}));
+    obj.userData = {nome:p.nome, origem:p.origem, material:p.material, corOriginal:cor.clone(), centro:geo.boundingBox.getCenter(new THREE.Vector3())};
+    mesh.add(obj);
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.computeVertexNormals();
-  geo.computeBoundingBox();
-  caixaAtual = geo.boundingBox.clone();
-  if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
-  const mat = new THREE.MeshStandardMaterial({ color: 0x86aef0, metalness: 0.12, roughness: 0.55, flatShading: true });
-  mesh = new THREE.Mesh(geo, mat);
+  if (!mesh.children.length) return;
   scene.add(mesh);
-
+  caixaAtual = new THREE.Box3().setFromObject(mesh);
   if (grade) { scene.remove(grade); grade.geometry.dispose(); grade.material.dispose(); }
   if (eixos) { scene.remove(eixos); eixos.dispose(); }
-  const c = new THREE.Vector3(), s = new THREE.Vector3();
-  caixaAtual.getCenter(c); caixaAtual.getSize(s);
-  const m = Math.max(s.x, s.y, s.z, 10);
-  const lado = m * 2.2;
-  grade = new THREE.GridHelper(lado, 12, 0x2b3850, 0x1c2534);
-  grade.rotation.x = Math.PI / 2;
-  grade.position.set(c.x, c.y, caixaAtual.min.z - m * 0.02);
-  grade.material.transparent = true;
-  grade.material.opacity = 0.7;
-  scene.add(grade);
-  const o3 = Math.min(m * 0.35, 60);
-  eixos = new THREE.AxesHelper(o3);
-  eixos.position.set(c.x - s.x / 2, c.y - s.y / 2, caixaAtual.min.z);
-  scene.add(eixos);
-
-  aplicarCorte();
-  if (!usuarioMexeu) enquadrar();
-  precisaDesenhar = true;
+  const c=new THREE.Vector3(), s=new THREE.Vector3(); caixaAtual.getCenter(c); caixaAtual.getSize(s);
+  const m=Math.max(s.x,s.y,s.z,10);
+  grade=new THREE.GridHelper(m*2.2,12,0x2b3850,0x1c2534); grade.rotation.x=Math.PI/2;
+  grade.position.set(c.x,c.y,caixaAtual.min.z-m*.02); grade.material.transparent=true; grade.material.opacity=.7; scene.add(grade);
+  eixos=new THREE.AxesHelper(Math.min(m*.35,60)); eixos.position.set(caixaAtual.min.x,caixaAtual.min.y,caixaAtual.min.z); scene.add(eixos);
+  aplicarExplosao(); aplicarCores(); aplicarCorte();
+  document.getElementById('selecaoInfo').textContent='Clique numa peça para selecionar.';
+  document.getElementById('aplicarMaterial').disabled=true;
+  if (!usuarioMexeu) enquadrar(); precisaDesenhar=true;
 }
-
-// Corte horizontal (clipping plane) para ver a casca oca por dentro.
 function aplicarCorte() {
   if (!mesh || !caixaAtual || !planoCorte) return;
-  planoCorte.constant = caixaAtual.min.z + (caixaAtual.max.z - caixaAtual.min.z) * corteFrac;
-  mesh.material.clippingPlanes = corteAtivo ? [planoCorte] : [];
-  mesh.material.needsUpdate = true;
-  precisaDesenhar = true;
+  planoCorte.constant=caixaAtual.min.z+(caixaAtual.max.z-caixaAtual.min.z)*corteFrac;
+  mesh.traverse(o=>{if(o.material){o.material.clippingPlanes=corteAtivo?[planoCorte]:[];o.material.needsUpdate=true;}});
+  precisaDesenhar=true;
+}
+function aplicarExplosao() {
+  if (!mesh || !caixaAtual) return;
+  const centro=caixaAtual.getCenter(new THREE.Vector3()), tam=caixaAtual.getSize(new THREE.Vector3()).length();
+  const f=Number(document.getElementById('explodirCAD').value)/100;
+  for(const o of mesh.children) {
+    const d=o.userData.centro.clone().sub(centro); if(d.length()<1e-6)d.set(0,0,1);
+    o.position.copy(d.normalize().multiplyScalar(tam*f*.45));
+  }
+  precisaDesenhar=true;
+}
+let selecionado=null, pontoMedida=null, bibliotecaCAD=[], estudosAtuais={}, ultimoOrcamento=null;
+function aplicarCores() {
+  if(!mesh)return;
+  const porMaterial=document.getElementById('corMaterial').checked;
+  for(const o of mesh.children) {
+    const m=bibliotecaCAD.find(x=>x.id===o.userData.material);
+    o.material.color.copy(porMaterial&&m&&m.cor?new THREE.Color(m.cor):o.userData.corOriginal);
+    o.material.emissive.set(o===selecionado?0x25486a:0x000000);
+  }
+  precisaDesenhar=true;
+}
+function iniciarCAD() {
+  const id=x=>document.getElementById(x);
+  id('explodirCAD').addEventListener('input',aplicarExplosao);
+  id('corMaterial').addEventListener('change',aplicarCores);
+  id('mostrarTodas').onclick=()=>{if(mesh)mesh.children.forEach(o=>o.visible=true);precisaDesenhar=true;};
+  id('baixarCena').onclick=()=>{
+    const blob=new Blob([JSON.stringify(estudosAtuais,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=url;a.download='cena_forja.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  id('ocultarSelecionada').onclick=()=>{if(selecionado){selecionado.visible=false;selecionado=null;aplicarCores();}};
+  if(pronto) {
+    const canvas=renderer.domElement, ray=new THREE.Raycaster();let inicio=null;
+    canvas.addEventListener('pointerdown',e=>{inicio=[e.clientX,e.clientY,e.button];});
+    canvas.addEventListener('pointerup',e=>{
+      if(!inicio||inicio[2]!==0||Math.hypot(e.clientX-inicio[0],e.clientY-inicio[1])>5||!mesh)return;
+      const r=canvas.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);
+      const hit=ray.intersectObjects(mesh.children.filter(o=>o.visible),false).find(h=>!corteAtivo||h.point.z<=planoCorte.constant+1e-6);
+      if(!hit)return;
+      if(id('modoCAD').value==='medir') {
+        const p=hit.point.clone().sub(hit.object.position);
+        if(!pontoMedida){pontoMedida=p;id('selecaoInfo').textContent='Selecione o segundo ponto.';}
+        else {id('selecaoInfo').textContent=`Distância entre pontos: ${p.distanceTo(pontoMedida).toFixed(2)} mm`;pontoMedida=null;}
+      } else {
+        selecionado=hit.object; pontoMedida=null;
+        id('selecaoInfo').textContent=`${selecionado.userData.nome} · ${selecionado.userData.material||'material padrão'}`;
+        id('aplicarMaterial').disabled=!selecionado.userData.origem;
+        if(selecionado.userData.material)id('materialCAD').value=selecionado.userData.material;
+        mostrarMaterial();aplicarCores();
+      }
+    });
+  }
+  fetch('/api/materiais').then(r=>r.json()).then(d=>{
+    bibliotecaCAD=d.materiais; const sel=id('materialCAD');
+    for(const m of bibliotecaCAD){const op=document.createElement('option');op.value=m.id;op.textContent=m.nome;sel.appendChild(op);}
+    mostrarMaterial();aplicarCores();
+  }).catch(e=>{id('materialInfo').textContent='Biblioteca indisponível: '+e.message;});
+  id('materialCAD').onchange=mostrarMaterial;
+  id('aplicarPreco').onclick=async()=>{
+    const valor=Number(id('precoLocal').value),fonte=id('fontePreco').value.trim(),material=id('materialCAD').value;
+    if(id('precoLocal').value===''||!Number.isFinite(valor)||valor<0||!fonte){id('precoInfo').textContent='Informe preço e fonte.';return;}
+    const o={...(estudosAtuais.orcamento||{})},precos=(o.precos||[]).filter(p=>!(p.material===material&&p.regiao==='PE'));
+    precos.push({material,unidade:id('unidadePreco').value,valor_brl:valor,regiao:'PE',referencia:new Date().toISOString().slice(0,10),fonte});
+    try{await aplicarEstudo({orcamento:{...o,precos}});id('precoInfo').textContent='Preço aplicado ao orçamento da cena.';}catch(e){id('precoInfo').textContent=e.message;}
+  };
+  id('aplicarMaterial').onclick=async()=>{
+    if(!selecionado||!selecionado.userData.origem)return;
+    try{const r=await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:'update_part',name:selecionado.userData.origem,part:{material:id('materialCAD').value}})});const d=await r.json();if(!d.ok)throw Error(d.erro);id('selecaoInfo').textContent='Material atualizado na peça de origem.';}
+    catch(e){id('selecaoInfo').textContent='Erro: '+e.message;}
+  };
+  const opcional=x=>id(x).value===''?null:Number(id(x).value);
+  const dadosSolar=()=>({
+    ...(estudosAtuais.solar||{}),consumo_kwh_mes:Number(id('consumoSolar').value),
+    fracao_atendida:estudosAtuais.solar?.fracao_atendida||1,horas_sol_pleno:Number(id('hspSolar').value),
+    rendimento_global:Number(id('rendSolar').value)/100,modulo_wp:Number(id('wpSolar').value),
+    area_modulo_m2:Number(id('areaModulo').value),area_disponivel_m2:opcional('areaDisponivel'),
+    tarifa_brl_kwh:opcional('tarifaSolar'),preco_instalado_brl_wp:opcional('precoSolar'),
+    dimensoes_modulo_mm:[Number(id('largSolar').value),Number(id('compSolar').value),Number(id('espSolar').value)],
+    massa_modulo_kg:opcional('massaSolar')
+  });
+  for(const x of ['largSolar','compSolar'])id(x).oninput=()=>{
+    const a=Number(id('largSolar').value)*Number(id('compSolar').value)/1e6;
+    if(a>0)id('areaModulo').value=Number(a.toFixed(4));
+  };
+  id('gerarPaineis').onclick=async()=>{
+    try{const r=await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:'solar_modelo',dados:dadosSolar()})});
+      const d=await r.json();if(!d.ok)throw Error(d.erro);id('solarInfo').textContent='Módulos conceituais adicionados à cena. Suportes e inclinação precisam de projeto.';}
+    catch(e){id('solarInfo').textContent='Erro: '+e.message;}
+  };
+  id('calcularSolar').onclick=async()=>{
+    const dados=dadosSolar();
+    try{const r=await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:'solar_calcular',dados})});const d=await r.json();if(!d.ok)throw Error(d.erro);id('solarInfo').textContent=`${d.modulos} módulos · ${d.potencia_kwp.toFixed(2)} kWp · ${d.geracao_estimada_kwh_mes.toFixed(0)} kWh/mês · R$ ${d.custo_instalado_estimado_brl.toFixed(2)} (fonte no relatório solar)`;}
+    catch(e){id('solarInfo').textContent='Erro: '+e.message;}
+  };
+  id('calcularOrcamento').onclick=async()=>{
+    const n=x=>Number(id(x).value);
+    const itens=['mao','frete','ferramentas'].filter(x=>id(x).value!=='').map(x=>({descricao:x,categoria:x==='mao'?'mao_de_obra':x,unidade:'serviço',quantidade:1,preco_unitario_brl:n(x),fonte:'informado no painel'}));
+    const outros=(estudosAtuais.orcamento?.itens||[]).filter(i=>i.fonte!=='informado no painel');
+    const dados={...(estudosAtuais.orcamento||{}),regiao:'PE',perda_pct:n('perda'),reserva_pct:n('reserva'),taxas_pct:n('taxas'),incluir_solar_estimado:id('incluirSolar').checked,itens:[...outros,...itens]};
+    try{const r=await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:'orcamento_calcular',dados})});const d=await r.json();if(!d.ok||d.orcamento.erro)throw Error(d.erro||d.orcamento.erro);const o=d.orcamento;ultimoOrcamento=o;id('baixarOrcamento').disabled=false;id('orcamentoInfo').textContent=`R$ ${o.total_estimado_brl.toFixed(2)} · ${o.completo?'itens informados com preço':'pendências: '+o.pendencias.join(', ')}`;}
+    catch(e){id('orcamentoInfo').textContent='Erro: '+e.message;}
+  };
+  id('aplicarSolar').onclick=async()=>{
+    const solar=dadosSolar();
+    try {await aplicarEstudo({solar});id('solarInfo').textContent='Estudo solar aplicado à cena.';} catch(e){id('solarInfo').textContent=e.message;}
+  };
+  id('baixarOrcamento').onclick=()=>{
+    if(!ultimoOrcamento)return;
+    const esc=v=>{let s=String(v??'');if(/^\s*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
+    const cols=['descricao','categoria','unidade','quantidade','preco_unitario_brl','total_brl','fonte','referencia'];
+    const csv=[cols.join(';'),...ultimoOrcamento.linhas.map(l=>cols.map(k=>esc(l[k])).join(';'))].join('\n');
+    const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');
+    a.href=url;a.download='orcamento.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  id('aplicarOrcamento').onclick=async()=>{
+    const n=x=>Number(id(x).value);
+    const itens=['mao','frete','ferramentas'].filter(x=>id(x).value!=='').map(x=>({descricao:x,categoria:x==='mao'?'mao_de_obra':x,unidade:'serviço',quantidade:1,preco_unitario_brl:n(x),fonte:'informado no painel'}));
+    const outros=(estudosAtuais.orcamento?.itens||[]).filter(i=>i.fonte!=='informado no painel');
+    const orcamento={...(estudosAtuais.orcamento||{}),regiao:'PE',perda_pct:n('perda'),reserva_pct:n('reserva'),taxas_pct:n('taxas'),incluir_solar_estimado:id('incluirSolar').checked,itens:[...outros,...itens]};
+    try {await aplicarEstudo({orcamento});id('orcamentoInfo').textContent='Orçamento aplicado à cena.';} catch(e){id('orcamentoInfo').textContent=e.message;}
+  };
+}
+async function aplicarEstudo(dados) {
+  const r=await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:'set_estudos',dados})});
+  const d=await r.json();if(!d.ok)throw Error(d.erro||'Falha ao aplicar estudo');
+}
+function mostrarMaterial() {
+  const m=bibliotecaCAD.find(x=>x.id===document.getElementById('materialCAD').value);if(!m)return;
+  const p=m.precos&&m.precos[0];
+  document.getElementById('materialInfo').textContent=`Densidade ${m.densidade_kg_m3} kg/m³ · E ${m.modulo_mpa??'—'} MPa · k ${m.condutividade_w_mk??'—'} W/(m·K) · cp ${m.calor_especifico_j_kgk??'—'} J/(kg·K) · ${p?'R$ '+p.valor_brl+'/'+p.unidade+' '+p.regiao+' '+p.referencia:'sem preço regional'}`;
 }
 
 pronto = iniciar3D();
+iniciarCAD();
 
+const botaoPacote = document.getElementById('gerarPacote');
+const statusPacote = document.getElementById('pacoteStatus');
+let temProjeto = false, gerandoPacote = false;
+botaoPacote.addEventListener('click', async () => {
+  if (gerandoPacote || !temProjeto) return;
+  gerandoPacote = true; botaoPacote.disabled = true;
+  statusPacote.textContent = 'Gerando arquivos. O vídeo pode demorar.';
+  try {
+    const resposta = await fetch('/rpc', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({cmd:'pacote', video:document.getElementById('pacoteVideo').checked})});
+    if (!resposta.ok) throw new Error('HTTP ' + resposta.status);
+    const r = await resposta.json();
+    if (!r.ok) throw new Error(r.erro || 'Falha ao gerar');
+    statusPacote.textContent = 'Pasta: ' + r.pasta + (r.erro_video ? ' | Vídeo: ' + r.erro_video : '');
+  } catch (e) { statusPacote.textContent = 'Erro: ' + e.message; }
+  finally { gerandoPacote = false; botaoPacote.disabled = !temProjeto; }
+});
 let ultimoOk = false;
 function carregarModelo(s) {
   if (!pronto) return;
-  fetch('/modelo.stl?t=' + s.stamp, { cache: 'no-store' })
-    .then(r => { if (!r.ok) throw new Error('stl'); return r.arrayBuffer(); })
-    .then(buf => carregarSTL(buf))
-    .catch(() => {});
+  fetch('/api/malhas?t='+s.stamp,{cache:'no-store'}).then(r=>r.json()).then(d=>{if(stamp===s.stamp)carregarMalhas(d);}).catch(()=>{});
 }
 
 function atualizar() {
@@ -272,6 +475,24 @@ function atualizar() {
     elCena.textContent = (s.scene && s.scene.title ? s.scene.title : 'sem título') + (s.scene_path ? '  ·  ' + s.scene_path : '');
     elTexto.textContent = s.text || '';
     elJson.textContent = JSON.stringify(s.scene, null, 2);
+    estudosAtuais=s.scene||{};
+    const sol=estudosAtuais.solar;
+    if(sol){for(const [id,v] of Object.entries({consumoSolar:sol.consumo_kwh_mes,hspSolar:sol.horas_sol_pleno,rendSolar:sol.rendimento_global*100,wpSolar:sol.modulo_wp,areaModulo:sol.area_modulo_m2})) document.getElementById(id).value=v;}
+    if(sol){
+      const d=sol.dimensoes_modulo_mm;
+      for(const [id,v] of Object.entries({areaDisponivel:sol.area_disponivel_m2,tarifaSolar:sol.tarifa_brl_kwh,precoSolar:sol.preco_instalado_brl_wp,massaSolar:sol.massa_modulo_kg,largSolar:d?.[0],compSolar:d?.[1],espSolar:d?.[2]}))
+        if(v!=null)document.getElementById(id).value=v;
+    }
+    const orc=estudosAtuais.orcamento;
+    ultimoOrcamento=s.report?.orcamento?.linhas?s.report.orcamento:null;
+    document.getElementById('baixarOrcamento').disabled=!ultimoOrcamento;
+    if(orc){for(const [id,v] of Object.entries({perda:orc.perda_pct||0,reserva:orc.reserva_pct||0,taxas:orc.taxas_pct||0}))document.getElementById(id).value=v;
+      document.getElementById('incluirSolar').checked=!!orc.incluir_solar_estimado;
+      for(const id of ['mao','frete','ferramentas']){const item=(orc.itens||[]).find(i=>i.descricao===id&&i.fonte==='informado no painel');document.getElementById(id).value=item?.preco_unitario_brl??'';}}
+    if(orc && s.report?.orcamento?.linhas) document.getElementById('orcamentoInfo').textContent=`Estimativa R$ ${s.report.orcamento.total_estimado_brl.toFixed(2)} · ${s.report.orcamento.completo?'itens com preço':'há pendências'}`;
+    temProjeto = !!(s.scene && s.scene.projeto);
+    botaoPacote.disabled = !temProjeto || gerandoPacote;
+    if (!gerandoPacote) statusPacote.textContent = temProjeto ? 'Pronto para gerar o pacote.' : 'Declare o campo projeto na cena.';
     if (s.ok) {
       elEstado.textContent = 'ao vivo';
       elEstado.className = '';

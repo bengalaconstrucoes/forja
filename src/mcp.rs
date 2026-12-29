@@ -35,16 +35,25 @@ fn schema_json() -> Value {
             "gear": "teeth (6..200), module? (padrão 2.0), height?, bore_radius? — engrenagem reta",
             "revolve": "profile [[r,z], ...] (r >= 0), angle? (1..360, padrão 360), segments?, fillet?|chamfer?",
             "loft": "sections [{profile|size|radius, at [x,y,z], rotate?}], cap? (flat|dome|{start,end,height}), segments?",
-            "sweep": "profile, path (2D/3D: [x,y], [x,y,z], arc, curve), closed?, taper?, twist?, fillet?|chamfer?"
+            "sweep": "profile, path (2D/3D: [x,y], [x,y,z], arc, curve), closed?, taper?, twist?, fillet?|chamfer?",
+            "battery_tray": "catalogo (bateria) ou size [x,y,z] da bateria, folga? (0.5), parede? (2.0), thickness? (piso=parede), height? — berço aberto em cima",
+            "dovetail": "size [largura, altura, comprimento], tipo? (macho|femea), angle? (60), folga? (0.25), parede? (2.5, fêmea) — trilho/cauda de andorinha",
+            "snap_clip": "radius (tubo/cabo), parede? (2.0), height? (8 = largura), abertura? (fenda), folga? (0.2) — clipe C de encaixe"
         },
         "ops": ["add", "union", "subtract", "intersect"],
         "common_part_fields": [
             "name", "shape", "op", "target", "at", "rotate", "scale", "anchor",
             "mirror", "array", "subdivide", "shell", "color", "material", "visible",
-            "note", "mate", "frame"
+            "note", "mate", "frame", "catalogo", "peso_g", "folga", "parede", "abertura", "tipo"
         ],
+        "catalog_note": "'catalogo': id do forja_catalog (ex.: lipo_6s_1300, motor_2207_1750kv). Se shape/size/cor faltarem, vêm do item; o peso real do item substitui densidade × volume. battery_tray usa 'catalogo' só para as dimensões da bateria.",
         "pipe_cuts_note": "Tubos (tube/tubo/metalon/barra) com from/to, sem rotate/at/scale/array/anchor, ganham juntas automáticas: pontas que se encontram viram esquadria (45° em canto de 90°); ponta no meio de outro tubo vira sela com recuo. Use forja_pipe_cuts para o plano de cortes + moldes.",
-        "scene_fields": ["title", "unit", "params", "parts", "critico", "cortes", "esforco"],
+        "scene_fields": ["title", "unit", "params", "parts", "critico", "cortes", "esforco", "voo", "termica", "aerodinamica", "projeto", "engenharia", "suprimentos", "solar", "orcamento"],
+        "bom_note": "forja_bom devolve a lista de compras (peças de catálogo com qtd, peso, specs e links de loja; peças a imprimir), a fiação estimada (bitola AWG + comprimento entre componentes elétricos) e alertas de tensão/corrente; também grava saida/bom.csv.",
+        "voo_note": "'voo': {cd?, area_m2?, velocidades_kmh?, asa?:{envergadura_mm, corda_mm, cl_max?}}. Com motores/hélices/bateria do catálogo calcula empuxo/peso, hover %, corrente, autonomia, carga de disco, passo; arrasto, velocidade terminal/máxima; asa: stall, CL necessário, g. Resultado em report.voo.",
+        "project_note": "projeto: {objetivo, contexto?, entradas?:[{nome,valor?,fonte?,confirmado?}], requisitos?:[{descricao,limite_xyz_mm?}], compras?:[{item,quantidade,unidade,especificacao,fonte?}], etapas?:[{titulo,instrucao,verificacao?,partes?}], revisoes?:[texto]}. Use forja_pacote para gerar arquivos e vídeo. Dados ausentes permanecem pendentes.",
+        "engineering_note": "engenharia: encaixes, vibracao, fadiga, placa_termica, cavidade_fluido, limites_parametros e bloquear_falhas. Consulte ENGENHARIA.md para unidades e limites dos modelos. suprimentos: cotacoes com preço, frete, unidade, moeda e data. forja_buscar_compras requer BRAVE_SEARCH_API_KEY.",
+        "physics_note": "termica: potencia_w, ambiente_c, area_mm2, h_w_m2k, calor_especifico_j_kgk; opcionais massa_g, espessura_mm, condutividade_w_mk, inicial_c, tempo_s, limite_c. aerodinamica: cd, velocidades_kmh; opcionais eixo, area_m2, comprimento_mm, densidade_kg_m3, viscosidade_pa_s. Resultados em report.termica e report.aerodinamica.",
         "params_note": "Declare 'params': {'cel_l': 75.5, 'parede': 3.0} e use '$cel_l + 2*$parede' ou '=sqrt($a^2+$b^2)' em qualquer campo numérico.",
         "esforco_fields": {
             "carga_n": "carga aplicada em Newtons",
@@ -53,7 +62,8 @@ fn schema_json() -> Value {
             "engaste": "bool (false=bi-apoiada, true=balanço/engaste)",
             "infill": "0.1..1.0 (opcional; reduz E, Fy e densidade em peças FDM)"
         },
-        "materials": critic::listar_materiais_json()
+        "materials": critic::listar_materiais_json(),
+        "workflow": "Depois de cada alteração: leia resposta.situacao (ou chame forja_status) para saber o que encaixa, o que sobrepõe e quanto mover, pontos fracos de esforço, paredes finas e peças soltas. forja_views lista as imagens (vistas, explodida, cortes); forja_render_view/forja_section/forja_exploded devolvem PNG."
     })
 }
 
@@ -74,6 +84,17 @@ fn tools_list() -> Value {
                 "name": "forja_materials",
                 "description": "Lista os materiais disponíveis para cálculo de massa, centro de gravidade (CG) e resistência estrutural (E, Fy, densidade).",
                 "inputSchema": {"type": "object", "properties": {}}
+            },
+            {
+                "name": "forja_catalog",
+                "description": "Catálogo de peças prontas (baterias LiPo/Li-ion, motores, hélices, ESCs, controladoras, câmera/VTX/antena, servos, receptor, GPS) com dimensões, peso, specs e links de compra (Mercado Livre, AliExpress, GetFPV). Use o id no campo \"catalogo\" de uma peça para ela herdar forma/tamanho/peso, ou use \"battery_tray\" para gerar o berço da bateria.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "q": {"type": "string", "description": "Busca por id, nome ou spec (ex.: lipo, 2207, servo)"},
+                        "categoria": {"type": "string", "description": "bateria|motor|helice|esc|controladora|camera|vtx|antena|receptor|gps|servo"}
+                    }
+                }
             },
             {
                 "name": "forja_get_scene",
@@ -162,6 +183,59 @@ fn tools_list() -> Value {
                         "pos": {"type": "number", "description": "Posição do plano em mm"}
                     }
                 }
+            },
+            {
+                "name": "forja_status",
+                "description": "Diálogo com a cena: diz o que está encaixando (mates ok), o que está sobrepondo e quanto mover (eixo + mm ou union/subtract), pontos fracos de esforço (FS baixo), paredes finas, peças soltas, bloqueios do crítico e próximos passos. Anexa a vista explodida/vistas.png quando image=true.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "image": {"type": "boolean", "default": true, "description": "Anexa explodida.png (ou vistas.png) em base64"}
+                    }
+                }
+            },
+            {
+                "name": "forja_views",
+                "description": "Gera e lista as imagens da cena: vistas.png (frente|lado / topo|iso), vista_*.png, explodida.png e cortes PNG, com nome, rótulo e caminho no disco.",
+                "inputSchema": {"type": "object", "properties": {}}
+            },
+            {
+                "name": "forja_exploded",
+                "description": "Gera a vista explodida em isométrica (explodida.png), afastando cada peça do centro do conjunto por 'factor' (padrão 0.6) e devolve a imagem em base64.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "factor": {"type": "number", "default": 0.6, "description": "Fração da distância ao centro (0 = montado, 1 = 100% mais longe)"}
+                    }
+                }
+            },
+            {
+                "name":"forja_solar","description":"Pré-dimensiona sistema solar a partir de consumo, horas de sol pleno, rendimento e dados de módulos.",
+                "inputSchema":{"type":"object","properties":{"dados":{"type":"object"}},"required":["dados"]}
+            },
+            {
+                "name":"forja_orcamento","description":"Calcula orçamento da cena com referências PE e custos declarados.",
+                "inputSchema":{"type":"object","properties":{"dados":{"type":"object"}}}
+            },
+            {
+                "name":"forja_buscar_compras",
+                "description":"Pesquisa fontes de fornecedores na web. Requer BRAVE_SEARCH_API_KEY e curl. Confirme preço e estoque na fonte.",
+                "inputSchema":{"type":"object","properties":{"consulta":{"type":"string"},"local":{"type":"string"}},"required":["consulta"]}
+            },
+            {
+                "name":"forja_corrigir",
+                "description":"Limita parâmetros numéricos conforme engenharia.limites_parametros e devolve uma cena candidata sem alterar a cena ativa.",
+                "inputSchema":{"type":"object","properties":{"scene":{"type":"object"}},"required":["scene"]}
+            },
+            {
+                "name": "forja_pacote",
+                "description": "Gera dossiê, modelos e vídeo de montagem a partir da cena com projeto declarado. Requer ffmpeg para vídeo. Retorna pendências e caminhos.",
+                "inputSchema": {"type":"object","properties":{"video":{"type":"boolean","default":true}}}
+            },
+            {
+                "name": "forja_bom",
+                "description": "Lista de compras (BOM) pronta: peças de catálogo agrupadas com peso, specs e links de loja; peças a imprimir com material/volume/massa; fiação estimada entre bateria, ESC, controladora, motores, servos, VTX e antena (bitola AWG e comprimento); alertas de compatibilidade (tensão bateria x motor, corrente do ESC, descarga do pack). Gera bom.csv.",
+                "inputSchema": {"type": "object", "properties": {}}
             },
             {
                 "name": "forja_pipe_cuts",
@@ -309,7 +383,22 @@ fn chamar_tool(estado: &mut Estado, nome: &str, args: &Value) -> Value {
     match nome {
         "forja_help" => tool_ok(&server::ajuda_rpc()),
         "forja_schema" => tool_ok(&schema_json()),
-        "forja_materials" => tool_ok(&json!({"ok": true, "materials": critic::listar_materiais_json()})),
+        "forja_materials" => tool_ok(&json!({"ok":true,"materials":crate::materiais::biblioteca()["materiais"],"precos_referencia":crate::materiais::precos()})),
+        "forja_solar" | "forja_orcamento" => {
+            let cmd=if nome=="forja_solar" {"solar_calcular"} else {"orcamento_calcular"};
+            let r=server::rpc(estado,json!({"cmd":cmd,"dados":args["dados"]}));
+            if r["ok"].as_bool().unwrap_or(false){tool_ok(&r)}else{tool_err(&r.to_string())}
+        }
+        "forja_catalog" => {
+            let q = args.get("q").and_then(|v| v.as_str()).unwrap_or("");
+            let cat = args.get("categoria").and_then(|v| v.as_str());
+            let r = server::rpc(estado, json!({"cmd": "catalogo", "q": q, "categoria": cat}));
+            if r.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
+                tool_ok(&r)
+            } else {
+                tool_err(&r.to_string())
+            }
+        }
         "forja_get_scene" => tool_ok(&server::rpc(estado, json!({"cmd": "get_scene"}))),
         "forja_set_scene" => {
             let Some(sc) = args.get("scene") else {
@@ -450,6 +539,53 @@ fn chamar_tool(estado: &mut Estado, nome: &str, args: &Value) -> Value {
                 })
                 .unwrap_or_default();
             tool_ok(&json!({"ok": true, "total": total, "parts": parts}))
+        }
+        "forja_status" => {
+            let r = server::rpc(estado, json!({"cmd": "situacao"}));
+            let quer_img = args.get("image").and_then(|v| v.as_bool()).unwrap_or(true);
+            if r.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) && quer_img {
+                let ex = estado.out.join("explodida.png");
+                let vp = estado.out.join("vistas.png");
+                let img = if ex.exists() { ex } else { vp };
+                tool_ok_com_imagem(&r, Some(img.as_path()))
+            } else {
+                tool_ok(&r)
+            }
+        }
+        "forja_buscar_compras" | "forja_corrigir" => {
+            let req = if nome == "forja_corrigir" { json!({"cmd":"corrigir","scene":args["scene"]}) }
+                else { json!({"cmd":"buscar_compras","consulta":args["consulta"],"local":args["local"]}) };
+            let r=server::rpc(estado,req);
+            if r["ok"].as_bool().unwrap_or(false) {tool_ok(&r)} else {tool_err(&r.to_string())}
+        }
+        "forja_pacote" => {
+            let r = server::rpc(estado, json!({"cmd":"pacote","video":args["video"].as_bool().unwrap_or(true)}));
+            if r["ok"].as_bool().unwrap_or(false) { tool_ok(&r) } else { tool_err(&r.to_string()) }
+        }
+        "forja_bom" => {
+            let r = server::rpc(estado, json!({"cmd": "bom"}));
+            if r.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
+                tool_ok(&r)
+            } else {
+                tool_err(&r.to_string())
+            }
+        }
+        "forja_views" => {
+            let r = server::rpc(estado, json!({"cmd": "vistas"}));
+            if r.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
+                tool_ok_com_imagem(&r, Some(estado.out.join("vistas.png").as_path()))
+            } else {
+                tool_err(&r.to_string())
+            }
+        }
+        "forja_exploded" => {
+            let f = args.get("factor").and_then(|v| v.as_f64()).unwrap_or(0.6);
+            let r = server::rpc(estado, json!({"cmd": "explodida", "fator": f}));
+            if r.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
+                tool_ok_com_imagem(&r, Some(estado.out.join("explodida.png").as_path()))
+            } else {
+                tool_err(&r.to_string())
+            }
         }
         "forja_history" => tool_ok(&server::rpc(estado, json!({"cmd": "historico"}))),
         "forja_revert" => {

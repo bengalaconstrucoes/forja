@@ -1,0 +1,24 @@
+{
+  "title": "Caixa ventilada",
+  "parts": [
+    {"name":"caixa", "shape":"box", "size":[120,80,40], "shell":{"thickness":2,"open":["top"]}}
+  ],
+  "termica": {
+    "potencia_w": 5,
+    "ambiente_c": 25,
+    "area_mm2": 20000,
+    "h_w_m2k": 10,
+    "calor_especifico_j_kgk": 1200,
+    "massa_g": 150,
+    "espessura_mm": 2,
+    "condutividade_w_mk": 0.2,
+    "inicial_c": 25,
+    "tempo_s": 600,
+    "limite_c": 60
+  },
+  "aerodinamica": {
+    "cd": 1.1,
+    "eixo": "x",
+    "velocidades_kmh": [10, 30, 60]
+  }
+}

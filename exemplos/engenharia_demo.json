@@ -1,0 +1,26 @@
+{
+  "title":"Caixa de demonstração de engenharia",
+  "params":{"largura":20},
+  "parts":[
+    {"name":"base","shape":"box","size":["$largura",10,5]},
+    {"name":"tampa","shape":"box","size":["$largura",10,1],"at":[0,0,5]}
+  ],
+  "engenharia":{
+    "bloquear_falhas":true,
+    "limites_parametros":{"largura":[18,22]},
+    "encaixes":[{"parte":"base","cavidade_xyz_mm":[20.8,10.8,5.8],"tolerancia_parte_mm":[0.1,0.1,0.1],"tolerancia_cavidade_mm":[0.1,0.1,0.1],"folga_por_lado_mm":[0.2,0.2,0.2]}],
+    "vibracao":{"massa_kg":1,"rigidez_n_m":1000,"amortecimento_razao":0.05,"frequencia_hz":2,"forca_n":1},
+    "fadiga":{"tensao_alternada_mpa":10,"tensao_media_mpa":5,"resistencia_fadiga_mpa":80,"resistencia_ultima_mpa":200,"fator_minimo":2},
+    "viga_fem":{"comprimento_m":0.2,"largura_m":0.02,"altura_m":0.02,"modulo_elasticidade_pa":2000000000,"limite_escoamento_pa":30000000,"carga_distribuida_n_m":0,"carga_pontual_n":1,"apoio":"engaste","elementos":8},
+    "placa_termica":{"largura_m":0.1,"altura_m":0.1,"condutividade_w_mk":0.2,"densidade_kg_m3":1200,"calor_especifico_j_kgk":1000,"fonte_w_m3":1000,"borda_c":25,"inicial_c":25,"tempo_s":10,"grade":17},
+    "cavidade_fluido":{"lado_m":0.1,"velocidade_tampa_m_s":0.01,"viscosidade_cinematica_m2_s":0.0001,"passos":20,"grade":17},
+    "openfoam":{"parte":"base","dominio_min_mm":[-100,-100,-100],"dominio_max_mm":[200,100,100],"celulas":[30,20,20],"velocidade_m_s":1,"viscosidade_cinematica_m2_s":0.000015}
+  },
+  "projeto":{
+    "objetivo":"Demonstrar relatórios, encaixe e animação com valores ilustrativos.",
+    "requisitos":[{"descricao":"Envelope externo","limite_xyz_mm":[22,10,6]}],
+    "compras":[],
+    "etapas":[{"titulo":"Posicionar base","instrucao":"Confira as dimensões da base.","verificacao":"Meça os três eixos.","partes":["base"]},
+      {"titulo":"Posicionar tampa","instrucao":"Posicione a tampa sobre a base conforme o desenho.","verificacao":"Confira o alinhamento.","partes":["tampa"]}]
+  }
+}
