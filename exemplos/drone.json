@@ -1,0 +1,520 @@
+{
+  "title": "Drone quadricoptero (teste de estresse)",
+  "unit": "mm",
+  "critico": {
+    "ativo": true,
+    "bloquear": false
+  },
+  "parts": [
+    {
+      "name": "corpo",
+      "op": "add",
+      "shape": "box",
+      "size": [
+        110.0,
+        70.0,
+        16.0
+      ],
+      "at": [
+        0.0,
+        0.0,
+        14.0
+      ],
+      "color": "#3f5f9e"
+    },
+    {
+      "name": "braco_a",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        160.0,
+        12.0,
+        8.0
+      ],
+      "at": [
+        0.0,
+        0.0,
+        18.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        45.0
+      ]
+    },
+    {
+      "name": "braco_b",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        160.0,
+        12.0,
+        8.0
+      ],
+      "at": [
+        0.0,
+        0.0,
+        18.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        135.0
+      ]
+    },
+    {
+      "name": "motor_1",
+      "op": "union",
+      "target": "corpo",
+      "shape": "cylinder",
+      "radius": 10.0,
+      "height": 10.0,
+      "at": [
+        56.57,
+        56.57,
+        20.0
+      ]
+    },
+    {
+      "name": "motor_2",
+      "op": "union",
+      "target": "corpo",
+      "shape": "cylinder",
+      "radius": 10.0,
+      "height": 10.0,
+      "at": [
+        -56.57,
+        56.57,
+        20.0
+      ]
+    },
+    {
+      "name": "motor_3",
+      "op": "union",
+      "target": "corpo",
+      "shape": "cylinder",
+      "radius": 10.0,
+      "height": 10.0,
+      "at": [
+        56.57,
+        -56.57,
+        20.0
+      ]
+    },
+    {
+      "name": "motor_4",
+      "op": "union",
+      "target": "corpo",
+      "shape": "cylinder",
+      "radius": 10.0,
+      "height": 10.0,
+      "at": [
+        -56.57,
+        -56.57,
+        20.0
+      ]
+    },
+    {
+      "name": "camera",
+      "op": "union",
+      "target": "corpo",
+      "shape": "sphere",
+      "radius": 11.0,
+      "at": [
+        0.0,
+        -36.0,
+        24.0
+      ]
+    },
+    {
+      "name": "lente",
+      "op": "subtract",
+      "target": "corpo",
+      "shape": "cylinder",
+      "radius": 5.0,
+      "height": 12.0,
+      "at": [
+        0.0,
+        -36.0,
+        24.0
+      ],
+      "rotate": [
+        90.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "perna_e",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        8.0,
+        8.0,
+        18.0
+      ],
+      "at": [
+        32.0,
+        0.0,
+        2.0
+      ]
+    },
+    {
+      "name": "perna_d",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        8.0,
+        8.0,
+        18.0
+      ],
+      "at": [
+        -32.0,
+        0.0,
+        2.0
+      ]
+    },
+    {
+      "name": "esqui_e",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        8.0,
+        90.0,
+        6.0
+      ],
+      "at": [
+        32.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "esqui_d",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        8.0,
+        90.0,
+        6.0
+      ],
+      "at": [
+        -32.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "vent_1",
+      "op": "subtract",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        4.0,
+        40.0,
+        6.0
+      ],
+      "at": [
+        22.0,
+        0.0,
+        28.0
+      ]
+    },
+    {
+      "name": "vent_2",
+      "op": "subtract",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        4.0,
+        40.0,
+        6.0
+      ],
+      "at": [
+        -22.0,
+        0.0,
+        28.0
+      ]
+    },
+    {
+      "name": "bateria",
+      "op": "add",
+      "shape": "box",
+      "size": [
+        56.0,
+        36.0,
+        10.0
+      ],
+      "at": [
+        0.0,
+        0.0,
+        30.0
+      ],
+      "color": "#f0963c"
+    },
+    {
+      "name": "hub_1",
+      "op": "union",
+      "target": "corpo",
+      "shape": "cylinder",
+      "radius": 4.5,
+      "height": 7.0,
+      "at": [
+        56.57,
+        56.57,
+        29.0
+      ],
+      "color": "#f0963c"
+    },
+    {
+      "name": "hub_2",
+      "op": "union",
+      "target": "corpo",
+      "shape": "cylinder",
+      "radius": 4.5,
+      "height": 7.0,
+      "at": [
+        -56.57,
+        56.57,
+        29.0
+      ],
+      "color": "#f0963c"
+    },
+    {
+      "name": "hub_3",
+      "op": "union",
+      "target": "corpo",
+      "shape": "cylinder",
+      "radius": 4.5,
+      "height": 7.0,
+      "at": [
+        56.57,
+        -56.57,
+        29.0
+      ],
+      "color": "#f0963c"
+    },
+    {
+      "name": "hub_4",
+      "op": "union",
+      "target": "corpo",
+      "shape": "cylinder",
+      "radius": 4.5,
+      "height": 7.0,
+      "at": [
+        -56.57,
+        -56.57,
+        29.0
+      ],
+      "color": "#f0963c"
+    },
+    {
+      "name": "pa_1a",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        70.0,
+        7.0,
+        2.0
+      ],
+      "at": [
+        56.57,
+        56.57,
+        36.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        45.0
+      ],
+      "color": "#232833"
+    },
+    {
+      "name": "pa_1b",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        70.0,
+        7.0,
+        2.0
+      ],
+      "at": [
+        56.57,
+        56.57,
+        36.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        135.0
+      ],
+      "color": "#232833"
+    },
+    {
+      "name": "pa_2a",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        70.0,
+        7.0,
+        2.0
+      ],
+      "at": [
+        -56.57,
+        56.57,
+        36.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        45.0
+      ],
+      "color": "#232833"
+    },
+    {
+      "name": "pa_2b",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        70.0,
+        7.0,
+        2.0
+      ],
+      "at": [
+        -56.57,
+        56.57,
+        36.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        135.0
+      ],
+      "color": "#232833"
+    },
+    {
+      "name": "pa_3a",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        70.0,
+        7.0,
+        2.0
+      ],
+      "at": [
+        56.57,
+        -56.57,
+        36.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        45.0
+      ],
+      "color": "#232833"
+    },
+    {
+      "name": "pa_3b",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        70.0,
+        7.0,
+        2.0
+      ],
+      "at": [
+        56.57,
+        -56.57,
+        36.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        135.0
+      ],
+      "color": "#232833"
+    },
+    {
+      "name": "pa_4a",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        70.0,
+        7.0,
+        2.0
+      ],
+      "at": [
+        -56.57,
+        -56.57,
+        36.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        45.0
+      ],
+      "color": "#232833"
+    },
+    {
+      "name": "pa_4b",
+      "op": "union",
+      "target": "corpo",
+      "shape": "box",
+      "size": [
+        70.0,
+        7.0,
+        2.0
+      ],
+      "at": [
+        -56.57,
+        -56.57,
+        36.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        135.0
+      ],
+      "color": "#232833"
+    },
+    {
+      "name": "antena",
+      "op": "union",
+      "target": "corpo",
+      "shape": "cylinder",
+      "radius": 1.5,
+      "height": 30.0,
+      "at": [
+        -48.0,
+        28.0,
+        28.0
+      ]
+    },
+    {
+      "name": "gps",
+      "op": "union",
+      "target": "corpo",
+      "shape": "cylinder",
+      "radius": 9.0,
+      "height": 5.0,
+      "at": [
+        40.0,
+        26.0,
+        29.0
+      ]
+    }
+  ]
+}

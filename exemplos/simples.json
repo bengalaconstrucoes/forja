@@ -1,0 +1,8 @@
+{
+  "title": "Bloco com furo",
+  "unit": "mm",
+  "parts": [
+    { "name": "bloco", "shape": "box", "size": [40, 30, 10], "color": "#5b8def" },
+    { "name": "furo", "shape": "cylinder", "radius": 6, "height": 30, "at": [0, 0, -5], "op": "subtract", "target": "bloco" }
+  ]
+}

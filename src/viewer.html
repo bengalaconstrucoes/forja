@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forja — viewer</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0e1118; color: #dbe2ee; font: 14px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  header { display: flex; align-items: baseline; gap: 14px; padding: 14px 20px; border-bottom: 1px solid #1f2735; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 18px; letter-spacing: .5px; color: #fff; }
+  #cena { color: #8fa3c0; }
+  #estado { margin-left: auto; font-size: 12px; padding: 2px 8px; border-radius: 99px; background: #17351f; color: #8fe0a5; }
+  #estado.erro { background: #3a1717; color: #ff9c9c; }
+  main { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr); gap: 18px; padding: 18px 20px; align-items: start; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .col { display: grid; gap: 18px; min-width: 0; }
+  .cartao { background: #121722; border: 1px solid #1f2735; border-radius: 10px; overflow: hidden; }
+  .cartao h2 { margin: 0; padding: 9px 14px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #8fa3c0; border-bottom: 1px solid #1f2735; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+  #palco { position: relative; height: 460px; background: radial-gradient(ellipse at 50% 35%, #1a2231 0%, #0b0e14 75%); }
+  #palco canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #palco canvas:active { cursor: grabbing; }
+  #dica { position: absolute; left: 12px; bottom: 10px; font-size: 11.5px; color: #7f90aa; pointer-events: none; }
+  #corte { position: absolute; right: 12px; top: 10px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #9fb0c8; background: rgba(14,17,24,.72); border: 1px solid #1f2735; border-radius: 8px; padding: 4px 10px; }
+  #corte input[type=range] { width: 110px; accent-color: #5b8def; }
+  #falha { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #ffb4b4; padding: 20px; text-align: center; }
+  #vistas { display: block; width: 100%; height: auto; background: #0a0c11; min-height: 240px; }
+  #legenda { padding: 8px 14px; font-size: 12px; color: #7f90aa; }
+  pre { margin: 0; padding: 12px 14px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; max-height: 60vh; overflow: auto; }
+  #erro { display: none; margin: 14px 20px 0; padding: 10px 14px; border-radius: 8px; background: #3a1717; color: #ffb4b4; white-space: pre-wrap; }
+  #erro.on { display: block; }
+  details { margin-top: 0; }
+  summary { cursor: pointer; padding: 9px 14px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #8fa3c0; }
+  code { color: #9ecbff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FORJA</h1>
+  <span id="cena">carregando…</span>
+  <span id="estado">ao vivo</span>
+</header>
+<div id="erro"></div>
+<main>
+  <section class="col">
+    <div class="cartao">
+      <h2>3D interativo</h2>
+      <div id="palco">
+        <div id="dica">arraste: girar · botão direito ou shift+arraste: mover · roda: zoom · duplo clique: enquadrar</div>
+        <div id="corte"><label><input type="checkbox" id="corteAtivo"> corte</label><input type="range" id="corteZ" min="2" max="98" value="55" title="altura do corte (para ver a casca oca)"></div>
+        <div id="falha">não consegui iniciar o WebGL neste navegador; use as vistas abaixo</div>
+      </div>
+    </div>
+    <div class="cartao">
+      <h2>Vistas (render por software)</h2>
+      <img id="vistas" alt="vistas do modelo">
+      <div id="legenda">frente | lado (linha de cima) · topo | isométrica (linha de baixo)</div>
+    </div>
+  </section>
+  <section class="col">
+    <div class="cartao">
+      <h2>Relatório</h2>
+      <pre id="texto">…</pre>
+    </div>
+    <details class="cartao">
+      <summary>Como a IA controla (RPC)</summary>
+      <pre>POST /rpc  {"cmd":"add_part","part":{"shape":"box","size":[40,30,10]}}
+POST /rpc  {"cmd":"update_part","name":"base","part":{"size":[80,40,8]}}
+POST /rpc  {"cmd":"remove_part","name":"furo"}
+POST /rpc  {"cmd":"add_part","part":{"shape":"cylinder","radius":4,"height":20,"at":[30,0,-2],"array":{"count":6,"axis":"z"},"op":"subtract","target":"disco"}}
+POST /rpc  {"cmd":"add_part","part":{"shape":"box","size":[20,20,10],"anchor":"base.top","mirror":"x"}}
+POST /rpc  {"cmd":"help"}
+Mude o arquivo da cena no disco: ele recarrega sozinho.</pre>
+    </details>
+    <details class="cartao">
+      <summary>Cena (JSON)</summary>
+      <pre id="cenaJson">…</pre>
+    </details>
+  </section>
+</main>
+<script type="module">
+import * as THREE from '/three.module.min.js';
+
+let stamp = -1;
+const elCena = document.getElementById('cena');
+const elEstado = document.getElementById('estado');
+const elErro = document.getElementById('erro');
+const elTexto = document.getElementById('texto');
+const elImg = document.getElementById('vistas');
+const elJson = document.getElementById('cenaJson');
+const palco = document.getElementById('palco');
+
+// ---------- visualizador 3D (STL binário em mm, Z para cima) ----------
+let pronto = false, renderer, scene, camera, mesh, grade, eixos;
+let planoCorte = null, corteAtivo = false, corteFrac = 0.55;
+const alvo = new THREE.Vector3();
+let raio = 200, azim = 135 * Math.PI / 180, polar = 52 * Math.PI / 180, usuarioMexeu = false;
+let precisaDesenhar = true, caixaAtual = null;
+
+function iniciar3D() {
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  } catch (e) {
+    document.getElementById('falha').style.display = 'flex';
+    return false;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
+  renderer.localClippingEnabled = true;
+  planoCorte = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+  document.getElementById('corteAtivo').addEventListener('change', e => { corteAtivo = e.target.checked; aplicarCorte(); });
+  document.getElementById('corteZ').addEventListener('input', e => { corteFrac = e.target.value / 100; aplicarCorte(); });
+  palco.insertBefore(renderer.domElement, palco.firstChild);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(38, 1, 0.5, 100000);
+  camera.up.set(0, 0, 1);
+
+  const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x1a2030, 1.5);
+  hemi.position.set(0, 0, 1);
+  scene.add(hemi);
+  const luz = new THREE.DirectionalLight(0xffffff, 2.2);
+  luz.position.set(-1, 1.4, 2);
+  scene.add(luz);
+  const luz2 = new THREE.DirectionalLight(0x8fb0ff, 0.8);
+  luz2.position.set(1, -1, 0.4);
+  scene.add(luz2);
+
+  const canvas = renderer.domElement;
+  let arrastando = null, ultimoX = 0, ultimoY = 0;
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('pointerdown', e => {
+    arrastando = (e.button === 2 || e.shiftKey) ? 'pan' : 'giro';
+    ultimoX = e.clientX; ultimoY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!arrastando) return;
+    const dx = e.clientX - ultimoX, dy = e.clientY - ultimoY;
+    ultimoX = e.clientX; ultimoY = e.clientY;
+    if (arrastando === 'giro') {
+      azim -= dx * 0.008;
+      polar = Math.min(Math.PI - 0.05, Math.max(0.05, polar - dy * 0.008));
+    } else {
+      const r = new THREE.Vector3(), u = new THREE.Vector3();
+      camera.matrixWorld.extractBasis(r, u, new THREE.Vector3());
+      const k = raio * 0.0016;
+      alvo.addScaledVector(r, -dx * k).addScaledVector(u, dy * k);
+    }
+    usuarioMexeu = true;
+    precisaDesenhar = true;
+  });
+  const soltar = e => { arrastando = null; if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId); };
+  canvas.addEventListener('pointerup', soltar);
+  canvas.addEventListener('pointercancel', soltar);
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    raio = Math.min(1e6, Math.max(1, raio * Math.exp(e.deltaY * 0.001)));
+    usuarioMexeu = true;
+    precisaDesenhar = true;
+  }, { passive: false });
+  canvas.addEventListener('dblclick', () => { usuarioMexeu = false; enquadrar(); precisaDesenhar = true; });
+  new ResizeObserver(() => {
+    const w = palco.clientWidth, h = palco.clientHeight;
+    if (w > 0 && h > 0) {
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      precisaDesenhar = true;
+    }
+  }).observe(palco);
+
+  const anim = () => {
+    if (precisaDesenhar && renderer) {
+      precisaDesenhar = false;
+      const sp = Math.sin(polar), cp = Math.cos(polar);
+      camera.position.set(
+        alvo.x + raio * sp * Math.cos(azim),
+        alvo.y + raio * sp * Math.sin(azim),
+        alvo.z + raio * cp
+      );
+      camera.lookAt(alvo);
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(anim);
+  };
+  anim();
+  return true;
+}
+
+function enquadrar() {
+  if (!caixaAtual) return;
+  const c = new THREE.Vector3(), s = new THREE.Vector3();
+  caixaAtual.getCenter(c); caixaAtual.getSize(s);
+  alvo.copy(c);
+  const maior = Math.max(s.x, s.y, s.z, 1);
+  raio = maior * 2.0;
+  azim = 135 * Math.PI / 180;
+  polar = 52 * Math.PI / 180;
+  precisaDesenhar = true;
+}
+
+function carregarSTL(buf) {
+  if (!pronto) return;
+  const dv = new DataView(buf);
+  if (buf.byteLength < 84) return;
+  const n = dv.getUint32(80, true);
+  if (84 + n * 50 > buf.byteLength) return;
+  const pos = new Float32Array(n * 9);
+  let o = 84, p = 0;
+  for (let i = 0; i < n; i++) {
+    o += 12; // normal (recalculada por triângulo)
+    for (let k = 0; k < 9; k++) pos[p++] = dv.getFloat32(o + k * 4, true);
+    o += 36 + 2;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  caixaAtual = geo.boundingBox.clone();
+  if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
+  const mat = new THREE.MeshStandardMaterial({ color: 0x86aef0, metalness: 0.12, roughness: 0.55, flatShading: true });
+  mesh = new THREE.Mesh(geo, mat);
+  scene.add(mesh);
+
+  if (grade) { scene.remove(grade); grade.geometry.dispose(); grade.material.dispose(); }
+  if (eixos) { scene.remove(eixos); eixos.dispose(); }
+  const c = new THREE.Vector3(), s = new THREE.Vector3();
+  caixaAtual.getCenter(c); caixaAtual.getSize(s);
+  const m = Math.max(s.x, s.y, s.z, 10);
+  const lado = m * 2.2;
+  grade = new THREE.GridHelper(lado, 12, 0x2b3850, 0x1c2534);
+  grade.rotation.x = Math.PI / 2;
+  grade.position.set(c.x, c.y, caixaAtual.min.z - m * 0.02);
+  grade.material.transparent = true;
+  grade.material.opacity = 0.7;
+  scene.add(grade);
+  const o3 = Math.min(m * 0.35, 60);
+  eixos = new THREE.AxesHelper(o3);
+  eixos.position.set(c.x - s.x / 2, c.y - s.y / 2, caixaAtual.min.z);
+  scene.add(eixos);
+
+  aplicarCorte();
+  if (!usuarioMexeu) enquadrar();
+  precisaDesenhar = true;
+}
+
+// Corte horizontal (clipping plane) para ver a casca oca por dentro.
+function aplicarCorte() {
+  if (!mesh || !caixaAtual || !planoCorte) return;
+  planoCorte.constant = caixaAtual.min.z + (caixaAtual.max.z - caixaAtual.min.z) * corteFrac;
+  mesh.material.clippingPlanes = corteAtivo ? [planoCorte] : [];
+  mesh.material.needsUpdate = true;
+  precisaDesenhar = true;
+}
+
+pronto = iniciar3D();
+
+let ultimoOk = false;
+function carregarModelo(s) {
+  if (!pronto) return;
+  fetch('/modelo.stl?t=' + s.stamp, { cache: 'no-store' })
+    .then(r => { if (!r.ok) throw new Error('stl'); return r.arrayBuffer(); })
+    .then(buf => carregarSTL(buf))
+    .catch(() => {});
+}
+
+function atualizar() {
+  fetch('/api/status', { cache: 'no-store' }).then(r => r.json()).then(s => {
+    if (typeof s.stamp !== 'number' || s.stamp === stamp) return;
+    stamp = s.stamp;
+    elCena.textContent = (s.scene && s.scene.title ? s.scene.title : 'sem título') + (s.scene_path ? '  ·  ' + s.scene_path : '');
+    elTexto.textContent = s.text || '';
+    elJson.textContent = JSON.stringify(s.scene, null, 2);
+    if (s.ok) {
+      elEstado.textContent = 'ao vivo';
+      elEstado.className = '';
+      elErro.className = '';
+      elImg.src = '/vistas.png?t=' + stamp;
+      ultimoOk = true;
+      carregarModelo(s);
+    } else {
+      elEstado.textContent = 'erro';
+      elEstado.className = 'erro';
+      const msg = s.report && s.report.erro ? s.report.erro : 'erro desconhecido';
+      elErro.textContent = msg;
+      elErro.className = 'on';
+    }
+  }).catch(() => {
+    elEstado.textContent = 'offline';
+    elEstado.className = 'erro';
+  });
+}
+atualizar();
+setInterval(atualizar, 800);
+</script>
+</body>
+</html>

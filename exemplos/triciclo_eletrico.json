@@ -1,0 +1,353 @@
+{
+  "title": "Chassi Triciclo Eletrico Utilitario B2B (Gurgel 2.0)",
+  "unit": "mm",
+  "params": {
+    "entre_eixos": 1650,
+    "bitola": 1060,
+    "larg_chassi": 760,
+    "z_base": 290,
+    "z_cacamba": 332,
+    "comp_cacamba": 1020,
+    "larg_cacamba": 960,
+    "alt_arco": 1060,
+    "r_roda": 270,
+    "r_pneu": 55,
+    "y_tras": 1650,
+    "y_meio": 780,
+    "y_dir": 180,
+    "z_head_bot": 540,
+    "z_head_top": 780
+  },
+  "critico": {
+    "ativo": true,
+    "manifold": true,
+    "auto_intersecao": false,
+    "espessura_min": 1.2,
+    "bloquear": false
+  },
+  "esforco": {
+    "carga_n": 1800,
+    "material": "aco4130",
+    "engaste": false
+  },
+  "parts": [
+    {
+      "name": "roda_diant_pneu",
+      "shape": "torus",
+      "radius": "$r_roda - $r_pneu",
+      "radius2": "$r_pneu",
+      "rotate": [0, 90, 0],
+      "at": [0, 0, "$r_roda"],
+      "segments": 48,
+      "stacks": 20,
+      "color": "#262a33",
+      "material": "tpu"
+    },
+    {
+      "name": "roda_diant_cubo",
+      "shape": "cylinder",
+      "radius": 95,
+      "height": 70,
+      "rotate": [0, 90, 0],
+      "at": [-35, 0, "$r_roda"],
+      "segments": 24,
+      "color": "#a8b3c2",
+      "material": "aluminio"
+    },
+    {
+      "name": "eixo_dianteiro",
+      "shape": "tube",
+      "from": [-86, 0, "$r_roda"],
+      "to": [86, 0, "$r_roda"],
+      "radius": 14,
+      "thickness": 2.5,
+      "color": "#556070",
+      "material": "aco4130"
+    },
+    {
+      "name": "roda_tras_pneu",
+      "shape": "torus",
+      "radius": "$r_roda - $r_pneu",
+      "radius2": "$r_pneu",
+      "rotate": [0, 90, 0],
+      "at": ["$bitola / 2", "$y_tras", "$r_roda"],
+      "mirror": "x",
+      "segments": 48,
+      "stacks": 20,
+      "color": "#262a33",
+      "material": "tpu"
+    },
+    {
+      "name": "roda_tras_cubo",
+      "shape": "cylinder",
+      "radius": 95,
+      "height": 75,
+      "rotate": [0, 90, 0],
+      "at": ["$bitola / 2 - 37.5", "$y_tras", "$r_roda"],
+      "mirror": "x",
+      "segments": 24,
+      "color": "#a8b3c2",
+      "material": "aluminio"
+    },
+    {
+      "name": "eixo_traseiro",
+      "shape": "tube",
+      "from": ["-$bitola / 2 + 20", "$y_tras", "$r_roda"],
+      "to": ["$bitola / 2 - 20", "$y_tras", "$r_roda"],
+      "radius": 22,
+      "thickness": 3.5,
+      "color": "#556070",
+      "material": "aco4130"
+    },
+    {
+      "name": "coluna_direcao",
+      "shape": "tube",
+      "from": [0, "$y_dir - 35", "$z_head_bot"],
+      "to": [0, "$y_dir + 55", "$z_head_top"],
+      "radius": 26,
+      "thickness": 3.0,
+      "color": "#f0963c",
+      "material": "aco4130"
+    },
+    {
+      "name": "garfo_perna",
+      "shape": "tube",
+      "from": [68, 0, "$r_roda"],
+      "to": [42, "$y_dir - 30", "$z_head_bot + 15"],
+      "radius": 18,
+      "thickness": 2.5,
+      "mirror": "x",
+      "color": "#f0963c",
+      "material": "aco4130"
+    },
+    {
+      "name": "mesa_garfo",
+      "shape": "rounded_box",
+      "size": [140, 70, 18],
+      "fillet": 14,
+      "at": [0, "$y_dir - 20", "$z_head_bot - 5"],
+      "color": "#e0e6ed",
+      "material": "aluminio"
+    },
+    {
+      "name": "guidao",
+      "shape": "tube",
+      "path": [
+        [-310, "$y_dir + 195", "$z_head_top + 145"],
+        [-190, "$y_dir + 140", "$z_head_top + 145"],
+        [190, "$y_dir + 140", "$z_head_top + 145"],
+        [310, "$y_dir + 195", "$z_head_top + 145"]
+      ],
+      "bend_radius": 55,
+      "radius": 13,
+      "thickness": 2.0,
+      "segments": 24,
+      "color": "#343b48",
+      "material": "aco4130"
+    },
+    {
+      "name": "mesa_guidao",
+      "shape": "tube",
+      "from": [0, "$y_dir + 50", "$z_head_top - 15"],
+      "to": [0, "$y_dir + 140", "$z_head_top + 145"],
+      "radius": 16,
+      "thickness": 2.5,
+      "color": "#556070",
+      "material": "aco4130"
+    },
+    {
+      "name": "espinha_inf",
+      "shape": "tube",
+      "from": [0, "$y_dir - 15", "$z_head_bot + 15"],
+      "to": [0, "$y_meio - 120", "$z_base"],
+      "size": [40, 50],
+      "thickness": 2.5,
+      "color": "#5b8def",
+      "material": "aco1020"
+    },
+    {
+      "name": "espinha_sup",
+      "shape": "tube",
+      "from": [0, "$y_dir + 45", "$z_head_top - 25"],
+      "to": [0, "$y_meio + 20", "$z_base + 135"],
+      "size": [35, 35],
+      "thickness": 2.5,
+      "color": "#5b8def",
+      "material": "aco1020"
+    },
+    {
+      "name": "longarina_inf",
+      "shape": "tube",
+      "from": ["$larg_chassi / 2", "$y_meio - 140", "$z_base"],
+      "to": ["$larg_chassi / 2", "$y_tras + 180", "$z_base"],
+      "size": [40, 40],
+      "thickness": 2.5,
+      "mirror": "x",
+      "color": "#5b8def",
+      "material": "aco1020"
+    },
+    {
+      "name": "diag_frente",
+      "shape": "tube",
+      "from": [0, "$y_meio - 120", "$z_base"],
+      "to": ["$larg_chassi / 2", "$y_meio + 40", "$z_base"],
+      "size": [35, 35],
+      "thickness": 2.5,
+      "mirror": "x",
+      "color": "#5b8def",
+      "material": "aco1020"
+    },
+    {
+      "name": "travessa_diant",
+      "shape": "tube",
+      "from": ["-$larg_chassi / 2", "$y_meio - 140", "$z_base"],
+      "to": ["$larg_chassi / 2", "$y_meio - 140", "$z_base"],
+      "size": [40, 40],
+      "thickness": 2.5,
+      "color": "#5b8def",
+      "material": "aco1020"
+    },
+    {
+      "name": "travessa_meio",
+      "shape": "tube",
+      "from": ["-$larg_chassi / 2", "$y_meio + 280", "$z_base"],
+      "to": ["$larg_chassi / 2", "$y_meio + 280", "$z_base"],
+      "size": [40, 40],
+      "thickness": 2.5,
+      "color": "#5b8def",
+      "material": "aco1020"
+    },
+    {
+      "name": "travessa_eixo",
+      "shape": "tube",
+      "from": ["-$larg_chassi / 2", "$y_tras", "$z_base"],
+      "to": ["$larg_chassi / 2", "$y_tras", "$z_base"],
+      "size": [40, 40],
+      "thickness": 2.5,
+      "color": "#5b8def",
+      "material": "aco1020"
+    },
+    {
+      "name": "travessa_tras",
+      "shape": "tube",
+      "from": ["-$larg_chassi / 2", "$y_tras + 180", "$z_base"],
+      "to": ["$larg_chassi / 2", "$y_tras + 180", "$z_base"],
+      "size": [40, 40],
+      "thickness": 2.5,
+      "color": "#5b8def",
+      "material": "aco1020"
+    },
+    {
+      "name": "suporte_eixo",
+      "shape": "gusset",
+      "size": [80, 70, 12],
+      "rotate": [180, 0, 90],
+      "at": ["$larg_chassi / 2", "$y_tras + 20", "$z_base + 15"],
+      "mirror": "x",
+      "color": "#e5a93c",
+      "material": "aco1020"
+    },
+    {
+      "name": "bateria_lifepo4",
+      "shape": "rounded_box",
+      "size": [420, 260, 145],
+      "fillet": 16,
+      "at": [0, "$y_meio + 10", "$z_base - 45"],
+      "color": "#38b67d",
+      "material": "aluminio"
+    },
+    {
+      "name": "parafuso_bateria",
+      "shape": "bolt",
+      "metric": "M10",
+      "height": 28,
+      "head": "hex",
+      "at": [180, "$y_meio + 10", "$z_base + 100"],
+      "mirror": "x",
+      "color": "#d0d7e2",
+      "material": "inox304"
+    },
+    {
+      "name": "assoalho_cacamba",
+      "shape": "rounded_box",
+      "size": ["$larg_cacamba", "$comp_cacamba", 22],
+      "fillet": 20,
+      "at": [0, "$y_tras - 210", "$z_base + 20"],
+      "color": "#b9844e",
+      "material": "madeira"
+    },
+    {
+      "name": "arco_santantonio",
+      "shape": "tube",
+      "path": [
+        ["-$larg_cacamba / 2 + 20", "$y_tras - 680", "$z_cacamba"],
+        ["-$larg_cacamba / 2 + 20", "$y_tras - 680", "$alt_arco"],
+        ["$larg_cacamba / 2 - 20", "$y_tras - 680", "$alt_arco"],
+        ["$larg_cacamba / 2 - 20", "$y_tras - 680", "$z_cacamba"]
+      ],
+      "bend_radius": 90,
+      "radius": 19,
+      "thickness": 2.0,
+      "segments": 24,
+      "color": "#f0963c",
+      "material": "aco4130"
+    },
+    {
+      "name": "arco_escora",
+      "shape": "tube",
+      "from": ["$larg_cacamba / 2 - 20", "$y_tras - 680", "$alt_arco - 110"],
+      "to": ["$larg_cacamba / 2 - 20", "$y_tras + 120", "$z_cacamba"],
+      "radius": 16,
+      "thickness": 2.0,
+      "mirror": "x",
+      "color": "#f0963c",
+      "material": "aco4130"
+    },
+    {
+      "name": "grade_u_traseira",
+      "shape": "tube",
+      "path": [
+        ["-$larg_cacamba / 2 + 20", "$y_tras - 680", "$z_cacamba + 220"],
+        ["-$larg_cacamba / 2 + 20", "$y_tras + 260", "$z_cacamba + 220"],
+        ["$larg_cacamba / 2 - 20", "$y_tras + 260", "$z_cacamba + 220"],
+        ["$larg_cacamba / 2 - 20", "$y_tras - 680", "$z_cacamba + 220"]
+      ],
+      "bend_radius": 70,
+      "radius": 14,
+      "thickness": 1.8,
+      "segments": 22,
+      "color": "#6aa5f8",
+      "material": "aco4130"
+    },
+    {
+      "name": "grade_col_tras",
+      "shape": "tube",
+      "from": ["$larg_cacamba / 2 - 20", "$y_tras + 190", "$z_cacamba - 2"],
+      "to": ["$larg_cacamba / 2 - 20", "$y_tras + 190", "$z_cacamba + 220"],
+      "radius": 14,
+      "thickness": 1.8,
+      "mirror": "x",
+      "color": "#6aa5f8",
+      "material": "aco4130"
+    },
+    {
+      "name": "banco_suporte",
+      "shape": "tube",
+      "from": [0, "$y_meio + 10", "$z_base + 95"],
+      "to": [0, "$y_meio + 10", "$z_base + 340"],
+      "radius": 20,
+      "thickness": 2.5,
+      "color": "#556070",
+      "material": "aco1020"
+    },
+    {
+      "name": "banco_piloto",
+      "shape": "rounded_box",
+      "size": [340, 290, 55],
+      "fillet": 45,
+      "at": [0, "$y_meio + 10", "$z_base + 340"],
+      "color": "#2f343f",
+      "material": "tpu"
+    }
+  ]
+}

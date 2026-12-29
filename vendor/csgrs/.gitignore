@@ -1,0 +1,5 @@
+/target/
+output.stl
+*.swp
+/src/*.swp
+prompt.txt

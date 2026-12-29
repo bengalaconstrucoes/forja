@@ -1,0 +1,11 @@
+{
+  "title": "Flange com pescoço",
+  "unit": "mm",
+  "parts": [
+    { "name": "disco", "shape": "cylinder", "radius": 36, "height": 10, "color": "#5b8def" },
+    { "name": "pescoco", "shape": "cylinder", "radius": 18, "height": 24, "at": [0, 0, 10], "op": "union", "target": "disco" },
+    { "name": "bico", "shape": "cone", "radius": 18, "radius2": 10, "height": 12, "at": [0, 0, 34], "op": "union", "target": "disco" },
+    { "name": "furo", "shape": "cylinder", "radius": 11, "height": 80, "at": [0, 0, -5], "op": "subtract", "target": "disco" },
+    { "name": "parafuso", "shape": "cylinder", "radius": 4.5, "height": 30, "at": [25, 0, -5], "array": { "count": 4, "axis": "z", "center": [0, 0, 0] }, "op": "subtract", "target": "disco" }
+  ]
+}

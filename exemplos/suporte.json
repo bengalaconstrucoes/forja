@@ -1,0 +1,12 @@
+{
+  "title": "Suporte com furos",
+  "unit": "mm",
+  "parts": [
+    { "name": "base", "shape": "box", "size": [70, 40, 8], "color": "#5b8def" },
+    { "name": "parede", "shape": "box", "size": [70, 8, 42], "at": [0, 16, 8], "color": "#f0963c" },
+    { "name": "boss", "shape": "cylinder", "radius": 12, "height": 10, "at": [0, 0, 8], "op": "union", "target": "base" },
+    { "name": "furo_central", "shape": "cylinder", "radius": 6.5, "height": 60, "at": [0, 0, -5], "op": "subtract", "target": "base" },
+    { "name": "furo_1", "shape": "cylinder", "radius": 4.5, "height": 30, "at": [-25, -12, -5], "op": "subtract", "target": "base" },
+    { "name": "furo_2", "shape": "cylinder", "radius": 4.5, "height": 30, "at": [25, -12, -5], "op": "subtract", "target": "base" }
+  ]
+}
